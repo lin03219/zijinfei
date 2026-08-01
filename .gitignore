@@ -1,0 +1,28 @@
+﻿# .NET
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.userprefs
+.vs/
+*.db
+*.db-shm
+*.db-wal
+
+# IDE
+.idea/
+*.swp
+*.swo
+*~
+
+# 发布产物
+publish/
+publish-single/
+*.zip
+_test.txt
+_preview_index.*
+
+# 工具目录
+.codex/

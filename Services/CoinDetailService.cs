@@ -1,0 +1,555 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using FundingRateMonitor.Models;
+using System.Security.Cryptography;
+
+namespace FundingRateMonitor.Services;
+
+public class CoinDetailService
+{
+    private static readonly HttpClient _http = new(new SocketsHttpHandler
+    {
+        MaxConnectionsPerServer = 10,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+    })
+    { Timeout = TimeSpan.FromSeconds(10) };
+
+    private readonly AppConfig _config;
+
+    static CoinDetailService()
+    {
+        _http.DefaultRequestHeaders.Add("User-Agent", "FundingRateMonitor/1.0");
+    }
+
+    public CoinDetailService(AppConfig? config = null)
+    {
+        _config = config ?? new AppConfig();
+    }
+
+    public async Task<List<CoinDetailRow>> FetchAllAsync(string symbol)
+    {
+        var rows = new List<CoinDetailRow>();
+        var sym = symbol.ToUpperInvariant();
+        var tasks = new[] { FetchBinanceAsync(sym), FetchBybitAsync(sym), FetchOkxAsync(sym), FetchKucoinAsync(sym) };
+        var results = await Task.WhenAll(tasks);
+        foreach (var r in results) if (r != null) rows.Add(r);
+        return rows;
+    }
+
+    // ==================== 币安 ====================
+    private async Task<CoinDetailRow?> FetchBinanceAsync(string symbol)
+    {
+        var row = new CoinDetailRow { Exchange = "币安" };
+        try
+        {
+            var pair = symbol + "USDT";
+            var ftResp = await _http.GetStringAsync($"https://fapi.binance.com/fapi/v1/ticker/24hr?symbol={pair}");
+            using var ft = JsonDocument.Parse(ftResp);
+            var fd = ft.RootElement;
+            if (fd.TryGetProperty("quoteVolume", out var qv)) row.ContractVolume = FormatVol(qv.GetString());
+            if (fd.TryGetProperty("lastPrice", out var flp)) row.MarkPrice = flp.GetString() ?? "--";
+
+            double oiVal = 0, mpVal = 0;
+            try
+            {
+                var oiResp = await _http.GetStringAsync($"https://fapi.binance.com/fapi/v1/openInterest?symbol={pair}");
+                using var oi = JsonDocument.Parse(oiResp);
+                if (oi.RootElement.TryGetProperty("openInterest", out var oiv) &&
+                    double.TryParse(oiv.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out oiVal) &&
+                    double.TryParse(row.MarkPrice, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out mpVal))
+                    row.OpenInterest = FormatVol((oiVal * mpVal).ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch { row.OpenInterest = "--"; }
+            // 多空持仓估算（B方案：总OI × 5分钟快照比率）
+            if (oiVal > 0)
+            {
+                try
+                {
+                    var lsResp = await _http.GetStringAsync($"https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol={pair}&period=5m&limit=1");
+                    using var lsDoc = JsonDocument.Parse(lsResp);
+                    if (lsDoc.RootElement.ValueKind == JsonValueKind.Array && lsDoc.RootElement.GetArrayLength() > 0)
+                    {
+                        var lsItem = lsDoc.RootElement[0];
+                        if (lsItem.TryGetProperty("longAccount", out var la) &&
+                            decimal.TryParse(la.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var longRatio))
+                        {
+                            var shortRatio = 1m - longRatio;
+                            var longOi = oiVal * mpVal * (double)longRatio;
+                            var shortOi = oiVal * mpVal * (double)shortRatio;
+                            row.OiLongShort = FormatOiLS(longOi) + "/" + FormatOiLS(shortOi)
+;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            try
+            {
+                var spResp = await _http.GetStringAsync($"https://api.binance.com/api/v3/ticker/24hr?symbol={pair}");
+                using var sp = JsonDocument.Parse(spResp);
+                var sd = sp.RootElement;
+                if (sd.TryGetProperty("quoteVolume", out var sqv)) row.SpotVolume = FormatVol(sqv.GetString());
+                if (sd.TryGetProperty("lastPrice", out var slp)) row.SpotPrice = slp.GetString() ?? "--";
+            }
+            catch { }
+
+            await FetchBinancePrivateAsync(symbol, row);
+        }
+        catch { return null; }
+        return row;
+    }
+
+    private async Task FetchBinancePrivateAsync(string symbol, CoinDetailRow row)
+    {
+        var hasKey = !string.IsNullOrEmpty(_config.BinanceApiKey) && !string.IsNullOrEmpty(_config.BinanceApiSecret);
+
+        if (hasKey)
+        {
+            try
+            {
+                var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
+                var q = "timestamp=" + ts;
+                var sign = HmacSha256(q, _config.BinanceApiSecret);
+                var req = new HttpRequestMessage(HttpMethod.Get, "https://api.binance.com/sapi/v1/margin/isolated/allPairs?" + q + "&signature=" + sign);
+                req.Headers.Add("X-MBX-APIKEY", _config.BinanceApiKey);
+                var resp = await _http.SendAsync(req);
+                if (resp.IsSuccessStatusCode)
+                {
+                    var json = await resp.Content.ReadAsStringAsync();
+                    using var doc = JsonDocument.Parse(json);
+                    bool found = false;
+                    foreach (var el in doc.RootElement.EnumerateArray())
+                        if (el.TryGetProperty("symbol", out var s) && s.GetString() == symbol + "USDT") { found = true; break; }
+                    row.IsolatedMargin = found ? "\u221a" : "";
+                }
+            }
+            catch { }
+
+            try
+            {
+                var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
+                var q = "timestamp=" + ts;
+                var sign = HmacSha256(q, _config.BinanceApiSecret);
+                var req = new HttpRequestMessage(HttpMethod.Get, "https://api.binance.com/sapi/v1/margin/allPairs?" + q + "&signature=" + sign);
+                req.Headers.Add("X-MBX-APIKEY", _config.BinanceApiKey);
+                var resp = await _http.SendAsync(req);
+                if (resp.IsSuccessStatusCode)
+                {
+                    var json = await resp.Content.ReadAsStringAsync();
+                    using var doc = JsonDocument.Parse(json);
+                    bool found = false;
+                    foreach (var el in doc.RootElement.EnumerateArray())
+                        if (el.TryGetProperty("symbol", out var s) && s.GetString() == symbol + "USDT") { found = true; break; }
+                    row.CrossMargin = found ? "\u221a" : "";
+                }
+            }
+            catch { }
+
+            // 充提状态 — 按 networkList 链分组
+            try
+            {
+                var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
+                var q = "timestamp=" + ts;
+                var sign = HmacSha256(q, _config.BinanceApiSecret);
+                var req = new HttpRequestMessage(HttpMethod.Get, "https://api.binance.com/sapi/v1/capital/config/getall?" + q + "&signature=" + sign);
+                req.Headers.Add("X-MBX-APIKEY", _config.BinanceApiKey);
+                var resp = await _http.SendAsync(req);
+                if (resp.IsSuccessStatusCode)
+                {
+                    var json = await resp.Content.ReadAsStringAsync();
+                    using var doc = JsonDocument.Parse(json);
+                    foreach (var el in doc.RootElement.EnumerateArray())
+                    {
+                        if (el.TryGetProperty("coin", out var c) && c.GetString()?.ToUpper() == symbol)
+                        {
+                            var depOn = new List<string>(); var depOff = new List<string>();
+                            var wdOn = new List<string>(); var wdOff = new List<string>();
+                            if (el.TryGetProperty("networkList", out var nl))
+                            {
+                                foreach (var net in nl.EnumerateArray())
+                                {
+                                    var name = net.TryGetProperty("network", out var n) ? n.GetString() ?? "?" : "?";
+                                    bool de = net.TryGetProperty("depositEnable", out var dv) && dv.GetBoolean();
+                                    bool we = net.TryGetProperty("withdrawEnable", out var wv) && wv.GetBoolean();
+                                    if (de) depOn.Add(name); else depOff.Add(name);
+                                    if (we) wdOn.Add(name); else wdOff.Add(name);
+                                }
+                            }
+                            row.DepositOn = FormatChains(depOn);
+                            row.DepositOff = FormatChains(depOff);
+                            row.WithdrawOn = FormatChains(wdOn);
+                            row.WithdrawOff = FormatChains(wdOff);
+                            break;
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        if (!hasKey) { row.CrossMargin = "需API"; row.IsolatedMargin = "需API"; row.DepositOn = "需API"; row.DepositOff = "需API"; row.WithdrawOn = "需API"; row.WithdrawOff = "需API"; }
+    }
+
+    // ==================== BIT (Bybit) ====================
+    private async Task<CoinDetailRow?> FetchBybitAsync(string symbol)
+    {
+        var row = new CoinDetailRow { Exchange = "BIT" };
+        try
+        {
+            var pair = symbol + "USDT";
+            var resp = await _http.GetStringAsync("https://api.bybit.com/v5/market/tickers?category=linear&symbol=" + pair);
+            using var doc = JsonDocument.Parse(resp);
+            var list = doc.RootElement.GetProperty("result").GetProperty("list");
+            if (list.GetArrayLength() == 0) return null;
+            var d = list[0];
+            if (d.TryGetProperty("turnover24h", out var t)) row.ContractVolume = FormatVol(t.GetString());
+            else if (d.TryGetProperty("volume24h", out var v)) row.ContractVolume = FormatVol(v.GetString());
+            if (d.TryGetProperty("openInterest", out var oi) &&
+                double.TryParse(oi.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var oiVal) &&
+                d.TryGetProperty("markPrice", out var mp) &&
+                double.TryParse(mp.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mpVal))
+                row.OpenInterest = FormatVol((oiVal * mpVal).ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+            else row.OpenInterest = "--";
+            if (d.TryGetProperty("markPrice", out var mpElem)) row.MarkPrice = mpElem.GetString();
+
+            // 全仓/逐仓: 查 spot 杠杆交易对
+            try
+            {
+                var spotResp = await _http.GetStringAsync("https://api.bybit.com/v5/market/instruments-info?category=spot&symbol=" + pair);
+                using var spotDoc = JsonDocument.Parse(spotResp);
+                var spotList = spotDoc.RootElement.GetProperty("result").GetProperty("list");
+                if (spotList.GetArrayLength() > 0)
+                {
+                    var si = spotList[0];
+                    if (si.TryGetProperty("marginTrading", out var mt) && !string.IsNullOrEmpty(mt.GetString()))
+                    {
+                        row.CrossMargin = "\u221a";
+                        row.IsolatedMargin = mt.GetString() == "both" ? "\u221a" : "";
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                var spResp = await _http.GetStringAsync("https://api.bybit.com/v5/market/tickers?category=spot&symbol=" + pair);
+                using var sp = JsonDocument.Parse(spResp);
+                var spList = sp.RootElement.GetProperty("result").GetProperty("list");
+                if (spList.GetArrayLength() > 0)
+                {
+                    var sd = spList[0];
+                    if (sd.TryGetProperty("turnover24h", out var sv24)) row.SpotVolume = FormatVol(sv24.GetString());
+                    if (sd.TryGetProperty("lastPrice", out var slp)) row.SpotPrice = slp.GetString();
+                }
+            }
+            catch { }
+
+            await FetchBybitPrivateAsync(symbol, row);
+        }
+        catch { return null; }
+        return row;
+    }
+
+    private async Task FetchBybitPrivateAsync(string symbol, CoinDetailRow row)
+    {
+        var hasKey = !string.IsNullOrEmpty(_config.BybitApiKey) && !string.IsNullOrEmpty(_config.BybitApiSecret);
+        if (!hasKey) { row.DepositOn = "需API"; row.DepositOff = "需API"; row.WithdrawOn = "需API"; row.WithdrawOff = "需API"; return; }
+        {
+            try
+            {
+                var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
+                var signStr = ts + _config.BybitApiKey + "5000" + "coin=" + symbol;
+                var sign = HmacSha256(signStr, _config.BybitApiSecret);
+                var req = new HttpRequestMessage(HttpMethod.Get, "https://api.bybit.com/v5/asset/coin/query-info?coin=" + symbol);
+                req.Headers.Add("X-BAPI-API-KEY", _config.BybitApiKey);
+                req.Headers.Add("X-BAPI-TIMESTAMP", ts);
+                req.Headers.Add("X-BAPI-RECV-WINDOW", "5000");
+                req.Headers.Add("X-BAPI-SIGN", sign);
+                var resp = await _http.SendAsync(req);
+                if (resp.IsSuccessStatusCode)
+                {
+                    var json = await resp.Content.ReadAsStringAsync();
+                    using var doc = JsonDocument.Parse(json);
+                    var result = doc.RootElement.GetProperty("result");
+                    if (result.TryGetProperty("rows", out var rowsElem) && rowsElem.GetArrayLength() > 0)
+                    {
+                        var chains = rowsElem[0].GetProperty("chains");
+                        var depOn = new List<string>(); var depOff = new List<string>();
+                        var wdOn = new List<string>(); var wdOff = new List<string>();
+                        foreach (var ch in chains.EnumerateArray())
+                        {
+                            var name = ch.TryGetProperty("chain", out var cn) ? cn.GetString() ?? "?" : "?";
+                            bool de = ch.TryGetProperty("chainDeposit", out var cd) && cd.GetString() == "1";
+                            bool we = ch.TryGetProperty("chainWithdraw", out var cw) && cw.GetString() == "1";
+                            if (de) depOn.Add(name); else depOff.Add(name);
+                            if (we) wdOn.Add(name); else wdOff.Add(name);
+                        }
+                        row.DepositOn = FormatChains(depOn);
+                        row.DepositOff = FormatChains(depOff);
+                        row.WithdrawOn = FormatChains(wdOn);
+                        row.WithdrawOff = FormatChains(wdOff);
+                    }
+                }
+                else
+                {
+                    var errBody = await resp.Content.ReadAsStringAsync();
+                    Console.WriteLine("[BIT充提] HTTP " + (int)resp.StatusCode + ": " + errBody.Substring(0, Math.Min(300, errBody.Length)));
+                }
+            }
+            catch (Exception ex) { Console.WriteLine("[BIT充提] 异常: " + ex.Message); }
+        }
+    }
+
+    // ==================== OKX ====================
+    private async Task<CoinDetailRow?> FetchOkxAsync(string symbol)
+    {
+        var row = new CoinDetailRow { Exchange = "OK" };
+        try
+        {
+            var swapId = symbol + "-USDT-SWAP";
+            var spotId = symbol + "-USDT";
+            var resp = await _http.GetStringAsync("https://www.okx.com/api/v5/market/ticker?instId=" + swapId);
+            using var doc = JsonDocument.Parse(resp);
+            var d = doc.RootElement.GetProperty("data")[0];
+             if (d.TryGetProperty("volCcy24h", out var v24) && decimal.TryParse(v24.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var volVal)) { if (d.TryGetProperty("last", out var lp) && decimal.TryParse(lp.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lpVal)) row.ContractVolume = FormatVol((volVal * lpVal).ToString("F2", System.Globalization.CultureInfo.InvariantCulture)); else row.ContractVolume = FormatVol(volVal.ToString()); }
+            // 合约价需单独调 mark-price
+             try { var mkResp = await _http.GetStringAsync("https://www.okx.com/api/v5/public/mark-price?instId=" + swapId); using var mkDoc = JsonDocument.Parse(mkResp); var mkData = mkDoc.RootElement.GetProperty("data")[0]; if (mkData.TryGetProperty("markPx", out var mp)) row.MarkPrice = mp.GetString(); } catch { }
+
+            try
+            {
+                var oiResp = await _http.GetStringAsync("https://www.okx.com/api/v5/public/open-interest?instId=" + swapId);
+                using var oi = JsonDocument.Parse(oiResp);
+                var oid = oi.RootElement.GetProperty("data")[0];
+                if (oid.TryGetProperty("oiUsd", out var oiv))
+                {
+                    row.OpenInterest = FormatVol(oiv.GetString());
+                    var oiStr = oiv.GetString();
+                    // 多空持仓估算（B方案：总OI × 5分钟快照比率）
+                    try
+                    {
+                        var lsResp = await _http.GetStringAsync("https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio-contract?ccy=USDT&instId=" + swapId + "&period=5m&limit=1");
+                        using var lsDoc = JsonDocument.Parse(lsResp);
+                        if (lsDoc.RootElement.TryGetProperty("data", out var lsData) &&
+                            lsData.ValueKind == JsonValueKind.Array && lsData.GetArrayLength() > 0)
+                        {
+                            var lsItem = lsData[0];
+                            // OKX 返回 [[ts, ratio]]，ratio 是多/空比，需转为多头占比
+                            if (lsItem.ValueKind == JsonValueKind.Array && lsItem.GetArrayLength() >= 2 &&
+                                decimal.TryParse(lsItem[1].GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lsRatio) &&
+                                decimal.TryParse(oiStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var oiDec))
+                            {
+                                var longRatio = lsRatio / (1m + lsRatio);
+                                var shortRatio = 1m - longRatio;
+                                var longOi = oiDec * longRatio;
+                                var shortOi = oiDec * shortRatio;
+                                row.OiLongShort = FormatOiLS((double)longOi) + "/" + FormatOiLS((double)shortOi);
+
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                else row.OpenInterest = "--";
+            }
+            catch { row.OpenInterest = "--"; }
+
+            try
+            {
+                var spResp = await _http.GetStringAsync("https://www.okx.com/api/v5/market/ticker?instId=" + spotId);
+                using var sp = JsonDocument.Parse(spResp);
+                var sd = sp.RootElement.GetProperty("data")[0];
+                if (sd.TryGetProperty("volCcy24h", out var svc)) row.SpotVolume = FormatVol(svc.GetString());
+                if (sd.TryGetProperty("last", out var slp)) row.SpotPrice = slp.GetString() ?? "--";
+            }
+            catch { }
+
+            await FetchOkxPrivateAsync(symbol, row);
+        }
+        catch { return null; }
+        return row;
+    }
+
+    private async Task FetchOkxPrivateAsync(string symbol, CoinDetailRow row)
+    {
+        var hasKey = !string.IsNullOrEmpty(_config.OkxApiKey) && !string.IsNullOrEmpty(_config.OkxApiSecret);
+        if (!hasKey) { row.CrossMargin = "需API"; row.IsolatedMargin = "需API"; row.DepositOn = "需API"; row.DepositOff = "需API"; row.WithdrawOn = "需API"; row.WithdrawOff = "需API"; return; }
+
+        // 全仓/逐仓: 查询杠杆交易对 (instType=MARGIN)
+        try
+        {
+            var mResp = await _http.GetStringAsync("https://www.okx.com/api/v5/public/instruments?instType=MARGIN&instId=" + symbol + "-USDT");
+            using var mDoc = JsonDocument.Parse(mResp);
+            var mData = mDoc.RootElement.GetProperty("data");
+            if (mData.GetArrayLength() > 0) { row.CrossMargin = "\u221a"; row.IsolatedMargin = "\u221a"; }
+        }
+        catch { }
+
+        try
+        {
+            var ts = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+            var path = "/api/v5/asset/currencies?ccy=" + symbol;
+            var signStr = ts + "GET" + path;
+            var sign = Convert.ToBase64String(new HMACSHA256(Encoding.UTF8.GetBytes(_config.OkxApiSecret)).ComputeHash(Encoding.UTF8.GetBytes(signStr)));
+            var req = new HttpRequestMessage(HttpMethod.Get, "https://www.okx.com" + path);
+            req.Headers.Add("OK-ACCESS-KEY", _config.OkxApiKey);
+            req.Headers.Add("OK-ACCESS-SIGN", sign);
+            req.Headers.Add("OK-ACCESS-TIMESTAMP", ts);
+            req.Headers.Add("OK-ACCESS-PASSPHRASE", _config.OkxPassphrase);
+            var resp = await _http.SendAsync(req);
+            var body = await resp.Content.ReadAsStringAsync();
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(body);
+                var data = doc.RootElement.GetProperty("data");
+                if (data.GetArrayLength() > 0)
+                {
+                    var d = data[0];
+                    bool canDep = d.TryGetProperty("canDep", out var cd) && cd.GetBoolean();
+                    bool canWd = d.TryGetProperty("canWd", out var cw) && cw.GetBoolean();
+                    string chainList = d.TryGetProperty("chain", out var ch) ? ch.GetString() ?? "" : "";
+                    row.DepositOn = canDep ? chainList : "";
+                    row.DepositOff = canDep ? "" : chainList;
+                    row.WithdrawOn = canWd ? chainList : "";
+                    row.WithdrawOff = canWd ? "" : chainList;
+                }
+            }
+        }
+        catch { }
+    }
+    // ==================== KuCoin ====================
+    private async Task<CoinDetailRow?> FetchKucoinAsync(string symbol)
+    {
+        var row = new CoinDetailRow { Exchange = "KU" };
+        try
+        {
+            var pair = symbol + "USDTM";
+            var resp = await _http.GetStringAsync("https://api-futures.kucoin.com/api/v1/contracts/" + pair);
+            using var doc = JsonDocument.Parse(resp);
+            var d = doc.RootElement.GetProperty("data");
+            if (d.TryGetProperty("turnoverOf24h", out var t)) row.ContractVolume = FormatVol(t.GetRawText());
+            if (d.TryGetProperty("openInterest", out var oi) &&
+                double.TryParse((oi.ValueKind == JsonValueKind.String ? oi.GetString() : oi.GetRawText()), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var oiVal) &&
+                d.TryGetProperty("markPrice", out var mp) &&
+                double.TryParse(mp.GetRawText(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mpVal))
+                row.OpenInterest = FormatVol((oiVal * mpVal).ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+            else row.OpenInterest = "--";
+             if (d.TryGetProperty("markPrice", out var mpElem) && decimal.TryParse(mpElem.GetRawText(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mpDec)) row.MarkPrice = mpDec.ToString("0.######");
+
+            try
+            {
+                var spResp = await _http.GetStringAsync("https://api.kucoin.com/api/v1/market/stats?symbol=" + symbol + "-USDT");
+                using var sp = JsonDocument.Parse(spResp);
+                var sd = sp.RootElement.GetProperty("data");
+                if (sd.TryGetProperty("volValue", out var sv)) row.SpotVolume = FormatVol(sv.GetString());
+                if (sd.TryGetProperty("last", out var slp)) row.SpotPrice = slp.GetString();
+            }
+            catch { }
+
+            await FetchKucoinPrivateAsync(symbol, row);
+        }
+        catch { return null; }
+        return row;
+    }
+
+    private async Task FetchKucoinPrivateAsync(string symbol, CoinDetailRow row)
+    {
+
+        // 全仓: 查 margin/config 币种列表
+        try
+        {
+            var mcResp = await _http.GetStringAsync("https://api.kucoin.com/api/v1/margin/config");
+            using var mcDoc = JsonDocument.Parse(mcResp);
+            if (mcDoc.RootElement.TryGetProperty("data", out var mcData) &&
+                mcData.TryGetProperty("currencyList", out var cl) &&
+                cl.EnumerateArray().Any(x => x.GetString() == symbol))
+                row.CrossMargin = "\u221a";
+        }
+        catch { }
+
+        // 逐仓: 查 isolated/symbols
+        try
+        {
+            var isoResp = await _http.GetStringAsync("https://api.kucoin.com/api/v1/isolated/symbols");
+            using var isoDoc = JsonDocument.Parse(isoResp);
+            if (isoDoc.RootElement.TryGetProperty("data", out var isoData) &&
+                isoData.EnumerateArray().Any(x => x.GetString() == symbol + "-USDT"))
+                row.IsolatedMargin = "\u221a";
+        }
+        catch { }
+
+        try
+        {
+            var resp = await _http.GetStringAsync("https://api.kucoin.com/api/v3/currencies/" + symbol);
+            using var doc = JsonDocument.Parse(resp);
+            if (doc.RootElement.TryGetProperty("data", out var data))
+            {
+                var depOn = new List<string>(); var depOff = new List<string>();
+                var wdOn = new List<string>(); var wdOff = new List<string>();
+                if (data.TryGetProperty("chains", out var chArr))
+                {
+                    foreach (var c in chArr.EnumerateArray())
+                    {
+                        var name = "";
+                        if (c.TryGetProperty("chainName", out var cn)) name = cn.GetString() ?? "";
+                        if (string.IsNullOrEmpty(name) && c.TryGetProperty("chain", out var cc)) name = cc.GetString() ?? "";
+                        if (string.IsNullOrEmpty(name)) continue;
+                        bool de = c.TryGetProperty("isDepositEnabled", out var dv) && dv.GetBoolean();
+                        bool we = c.TryGetProperty("isWithdrawEnabled", out var wv) && wv.GetBoolean();
+                        if (de) depOn.Add(name); else depOff.Add(name);
+                        if (we) wdOn.Add(name); else wdOff.Add(name);
+                    }
+                }
+                else
+                {
+                    bool canDep = data.TryGetProperty("isDepositEnabled", out var de) && de.GetBoolean();
+                    bool canWd = data.TryGetProperty("isWithdrawEnabled", out var we) && we.GetBoolean();
+                    if (canDep) depOn.Add("\u221a"); else depOff.Add("\u221a");
+                    if (canWd) wdOn.Add("\u221a"); else wdOff.Add("\u221a");
+                }
+                row.DepositOn = FormatChains(depOn);
+                row.DepositOff = FormatChains(depOff);
+                row.WithdrawOn = FormatChains(wdOn);
+                row.WithdrawOff = FormatChains(wdOff);
+            }
+        }
+        catch { }
+    }
+
+    private static string HmacSha256(string message, string secret)
+    {
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+        return BitConverter.ToString(hmac.ComputeHash(Encoding.UTF8.GetBytes(message))).Replace("-", "").ToLower();
+    }
+
+    private static string FormatChains(List<string> chains)
+    {
+        if (chains.Count == 0) return "";
+        if (chains.Count <= 5) return string.Join(", ", chains);
+        return string.Join(", ", chains.Take(5)) + $" ...共{chains.Count}条";
+    }
+
+    /// <summary>格式化持仓多空（不显示小数）</summary>
+    private static string FormatOiLS(double val)
+    {
+        if (val >= 100_000_000) return (val / 100_000_000).ToString("0") + "亿";
+        if (val >= 10_000) return (val / 10_000).ToString("0") + "万";
+        return val.ToString("0");
+    }
+
+    private static string FormatVol(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return "--";
+        if (decimal.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d))
+        {
+            if (d >= 100_000_000) return (d / 100_000_000).ToString("0.00") + "亿";
+            if (d >= 10_000) return (d / 10_000).ToString("0.00") + "万";
+            return d.ToString("0.##");
+        }
+        return "--";
+    }
+}

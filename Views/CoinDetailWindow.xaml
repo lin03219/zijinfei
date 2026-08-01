@@ -1,0 +1,194 @@
+﻿<Window x:Class="FundingRateMonitor.Views.CoinDetailWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:FundingRateMonitor.ViewModels"
+        xmlns:converters="clr-namespace:FundingRateMonitor.Converters"
+        Title="{Binding Title}" Height="490" Width="1040"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
+        Background="#F0F0F0">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+        <converters:ChainColorConverter x:Key="ChainOnColor" IsOnColumn="True"/>
+        <converters:ChainColorConverter x:Key="ChainOffColor" IsOnColumn="False"/>
+    </Window.Resources>
+    <Grid Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 顶部工具栏 -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,4">
+            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Bold" VerticalAlignment="Center"/>
+            <TextBlock Text=" 加载中..." FontSize="11" Foreground="#888" VerticalAlignment="Center"
+                       Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}"/>
+            <Button Content="🔄 刷新" Width="65" Height="26" FontSize="11" Margin="12,0,4,0"
+                    Command="{Binding RefreshCommand}" ToolTip="重新拉取实时数据"/>
+            <Button Content="📸 快照" Width="65" Height="26" FontSize="11" Margin="4,0,6,0"
+                    Command="{Binding TakeSnapshotCommand}" ToolTip="保存当前数据为历史快照"/>
+            <TextBlock Text="{Binding Status}" FontSize="10" Foreground="#888" VerticalAlignment="Center" Margin="6,0,0,0"/>
+        </StackPanel>
+
+        <!-- Tab -->
+        <TabControl Grid.Row="1" Background="#F0F0F0" BorderThickness="0">
+            <TabControl.Resources>
+                <Style TargetType="TabItem">
+                    <Setter Property="FontSize" Value="11"/>
+                    <Setter Property="Padding" Value="10,4"/>
+                </Style>
+            </TabControl.Resources>
+
+            <!-- 实时数据 Tab -->
+            <TabItem Header="◉ 实时数据">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <!-- 实时数据表 -->
+                        <DataGrid ItemsSource="{Binding Rows}" AutoGenerateColumns="False"
+                                  CanUserAddRows="False" CanUserDeleteRows="False"
+                                  IsReadOnly="True" FontSize="11"
+                                  RowHeaderWidth="0" GridLinesVisibility="Horizontal"
+                                  HeadersVisibility="Column" Background="White">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="交易所" Binding="{Binding Exchange}" Width="55"/>
+                                <DataGridTextColumn Header="现货量" Binding="{Binding SpotVolume}" Width="65"/>
+                                <DataGridTextColumn Header="合约量" Binding="{Binding ContractVolume}" Width="65"/>
+                                <DataGridTextColumn Header="持仓量" Binding="{Binding OpenInterest}" Width="65"/>
+                                <DataGridTextColumn Header="持仓多空/5m" Binding="{Binding OiLongShort}" Width="95"/>
+                                <DataGridTextColumn Header="全仓" Binding="{Binding CrossMargin}" Width="50"/>
+                                <DataGridTextColumn Header="逐仓" Binding="{Binding IsolatedMargin}" Width="50"/>
+                                <DataGridTextColumn Header="当期" Binding="{Binding CurrentRate}" Width="65"/>
+                                <DataGridTextColumn Header="结算" Binding="{Binding SettlementInterval}" Width="50"/>
+                                <DataGridTemplateColumn Header="开提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOn}" ToolTip="{Binding WithdrawOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="关提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOff}" ToolTip="{Binding WithdrawOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="充开" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOn}" ToolTip="{Binding DepositOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="充关" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOff}" ToolTip="{Binding DepositOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTextColumn Header="现货价" Binding="{Binding SpotPrice}" Width="70"/>
+                                <DataGridTextColumn Header="合约价" Binding="{Binding MarkPrice}" Width="70"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+
+                        <!-- 暂无快照提示 -->
+                                                <TextBlock Text="暂无历史快照，点击 📸 快照 保存当前数据后此处可对比"
+                                   FontSize="11" Foreground="#999" Margin="4,12,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding RecentSnapshots.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <!-- 最近快照对比区（最多3条） -->
+                        <ItemsControl ItemsSource="{Binding RecentSnapshots}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="0,10,0,0" Padding="6,4" CornerRadius="3" Background="#F5F5F5"
+                                            BorderBrush="#E0E0E0" BorderThickness="1">
+                                        <StackPanel>
+                                            <!-- 快照时间头 -->
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                <TextBlock FontSize="10" FontWeight="Bold" Foreground="#666">
+                                                    <Run Text="📸 快照 · "/>
+                                                    <Run Text="{Binding CreatedAt, StringFormat='yyyy-MM-dd HH:mm:ss'}"/>
+                                                </TextBlock>
+                                                <Button Content="删除" FontSize="10" Padding="6,1" Margin="12,0,0,0"
+                                                        Foreground="#D00000" Background="Transparent" BorderThickness="0"
+                                                        Command="{Binding DataContext.DeleteSnapshotCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding SessionId}"/>
+                                            </StackPanel>
+                                            <!-- 快照数据表 -->
+                                            <DataGrid ItemsSource="{Binding Rows}" AutoGenerateColumns="False"
+                                                      CanUserAddRows="False" CanUserDeleteRows="False"
+                                                      IsReadOnly="True" FontSize="10"
+                                                      RowHeaderWidth="0" GridLinesVisibility="Horizontal"
+                                                      HeadersVisibility="Column" Background="#F5F5F5">
+                                                <DataGrid.Columns>
+                                                    <DataGridTextColumn Header="交易所" Binding="{Binding Exchange}" Width="55"/>
+                                                    <DataGridTextColumn Header="现货量" Binding="{Binding SpotVolume}" Width="65"/>
+                                                    <DataGridTextColumn Header="合约量" Binding="{Binding ContractVolume}" Width="65"/>
+                                                    <DataGridTextColumn Header="持仓量" Binding="{Binding OpenInterest}" Width="65"/>
+                                <DataGridTextColumn Header="持仓多空/5m" Binding="{Binding OiLongShort}" Width="95"/>
+                                                    <DataGridTextColumn Header="全仓" Binding="{Binding CrossMargin}" Width="50"/>
+                                                    <DataGridTextColumn Header="逐仓" Binding="{Binding IsolatedMargin}" Width="50"/>
+                                                    <DataGridTextColumn Header="当期" Binding="{Binding CurrentRate}" Width="65"/>
+                                                    <DataGridTextColumn Header="结算" Binding="{Binding SettlementInterval}" Width="50"/>
+                                                    <DataGridTemplateColumn Header="开提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOn}" ToolTip="{Binding WithdrawOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                    <DataGridTemplateColumn Header="关提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOff}" ToolTip="{Binding WithdrawOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                    <DataGridTemplateColumn Header="充开" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOn}" ToolTip="{Binding DepositOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                    <DataGridTemplateColumn Header="充关" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOff}" ToolTip="{Binding DepositOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                    <DataGridTextColumn Header="现货价" Binding="{Binding SpotPrice}" Width="70"/>
+                                                    <DataGridTextColumn Header="合约价" Binding="{Binding MarkPrice}" Width="70"/>
+                                                </DataGrid.Columns>
+                                            </DataGrid>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- 历史快照 Tab -->
+            <TabItem Header="📸 历史快照">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding Snapshots}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,0,6" Padding="6,4" CornerRadius="3" Background="#FFFFFF"
+                                        BorderBrush="#E0E0E0" BorderThickness="1">
+                                    <StackPanel>
+                                        <!-- 快照时间头 -->
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                            <TextBlock FontSize="11" FontWeight="Bold" Foreground="#333">
+                                                <Run Text="📮 "/>
+                                                <Run Text="{Binding CreatedAt, StringFormat='yyyy-MM-dd HH:mm:ss'}"/>
+                                            </TextBlock>
+                                            <Button Content="删除" FontSize="10" Padding="6,1" Margin="12,0,0,0"
+                                                    Foreground="#D00000" Background="Transparent" BorderThickness="0"
+                                                    Command="{Binding DataContext.DeleteSnapshotCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding SessionId}"/>
+                                        </StackPanel>
+                                        <!-- 快照数据表 -->
+                                        <DataGrid ItemsSource="{Binding Rows}" AutoGenerateColumns="False"
+                                                  CanUserAddRows="False" CanUserDeleteRows="False"
+                                                  IsReadOnly="True" FontSize="10"
+                                                  RowHeaderWidth="0" GridLinesVisibility="Horizontal"
+                                                  HeadersVisibility="Column" Background="#FAFAFA">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="交易所" Binding="{Binding Exchange}" Width="55"/>
+                                                <DataGridTextColumn Header="现货量" Binding="{Binding SpotVolume}" Width="65"/>
+                                                <DataGridTextColumn Header="合约量" Binding="{Binding ContractVolume}" Width="65"/>
+                                                <DataGridTextColumn Header="持仓量" Binding="{Binding OpenInterest}" Width="65"/>
+                                                <DataGridTextColumn Header="持仓多空/5m" Binding="{Binding OiLongShort}" Width="95"/>
+                                                <DataGridTextColumn Header="全仓" Binding="{Binding CrossMargin}" Width="50"/>
+                                                <DataGridTextColumn Header="逐仓" Binding="{Binding IsolatedMargin}" Width="50"/>
+                                                <DataGridTextColumn Header="当期" Binding="{Binding CurrentRate}" Width="65"/>
+                                                <DataGridTextColumn Header="结算" Binding="{Binding SettlementInterval}" Width="50"/>
+                                                <DataGridTemplateColumn Header="开提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOn}" ToolTip="{Binding WithdrawOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="关提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOff}" ToolTip="{Binding WithdrawOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="充开" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOn}" ToolTip="{Binding DepositOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="充关" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOff}" ToolTip="{Binding DepositOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                <DataGridTextColumn Header="现货价" Binding="{Binding SpotPrice}" Width="70"/>
+                                                <DataGridTextColumn Header="合约价" Binding="{Binding MarkPrice}" Width="70"/>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <!-- 底栏 -->
+        <TextBlock Grid.Row="2" FontSize="9" Foreground="#AAAAAA" Margin="0,4,0,0"
+                   Text="{Binding Status}"/>
+    </Grid>
+</Window>
