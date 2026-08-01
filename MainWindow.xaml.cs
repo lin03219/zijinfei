@@ -85,12 +85,6 @@ public partial class MainWindow : Window
             new Views.CoinDetailWindow(slot.Symbol, slot, _config).Show();
         }
     }
-    private void VersionText_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        if (DataContext is ViewModels.MainViewModel vm)
-            vm.CheckUpdateCommand.Execute(null);
-    }
-
     private void StatusBar_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
         // 按住 Ctrl 再左击才打开日志，防止误触

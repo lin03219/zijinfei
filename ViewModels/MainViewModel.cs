@@ -119,38 +119,4 @@ public partial class MainViewModel : ObservableObject
         win.Closed += (_, _) => _logViewerOpen = false;
         win.Show();
     }
-    [RelayCommand]
-    private async Task CheckUpdate()
-    {
-        var repo = _config.GitHubRepo;
-        if (string.IsNullOrWhiteSpace(repo))
-        {
-            MessageBox.Show("未配置 GitHub 仓库地址，请在 appsettings.json 中设置 githubRepo", "检查更新", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        var service = new UpdateService(repo);
-        ReleaseInfo? release;
-        try
-        {
-            release = await service.CheckLatestAsync();
-        }
-        catch
-        {
-            MessageBox.Show("检查更新失败，请检查网络连接", "检查更新", MessageBoxButton.OK, MessageBoxImage.Error);
-            return;
-        }
-        if (release == null || string.IsNullOrWhiteSpace(release.TagName))
-        {
-            MessageBox.Show("检查更新失败，请检查网络或仓库地址配置", "检查更新", MessageBoxButton.OK, MessageBoxImage.Error);
-            return;
-        }
-        var newVer = UpdateService.ParseTagVersion(release.TagName);
-        var curVer = UpdateService.CurrentVersion;
-        if (newVer == null || curVer == null || newVer <= curVer)
-        {
-            MessageBox.Show(string.Format("当前已是最新版本 {0}", curVer), "检查更新", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        new Views.UpdatePromptWindow(release, service) { Owner = Application.Current.MainWindow }.ShowDialog();
-    }
 }

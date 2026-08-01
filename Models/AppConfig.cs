@@ -155,8 +155,6 @@ public class AppConfig
     public string KucoinApiKey { get; set; } = "";
     public string KucoinApiSecret { get; set; } = "";
 
-    // GitHub 仓库（owner/repo），用于在线更新检测
-    public string GitHubRepo { get; set; } = "lin03219/zijinfei";
     public AnnounceConfig Announce { get; set; } = new();
 
     // 资金费结算周期轮询配置

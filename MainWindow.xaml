@@ -349,9 +349,7 @@
                 </StackPanel>
 
 
-                <TextBlock Grid.Column="1" Text="{Binding AppVersion}" FontSize="8" Cursor="Hand" ToolTip="点击检查更新" MouseLeftButtonDown="VersionText_Click" Foreground="#1E90FF"
-
-
+                <TextBlock Grid.Column="1" Text="{Binding AppVersion}" FontSize="8" Foreground="#888888"
                            VerticalAlignment="Center" Margin="4,0,0,0"/>
 
 
