@@ -36,10 +36,20 @@ public partial class CoinAnalysisViewModel : ObservableObject
     [ObservableProperty] private int _scoreChange;
     [ObservableProperty] private string _scoreChangeText = "";
 
-    public CoinAnalysisViewModel() : this(null!) { }
-    public CoinAnalysisViewModel(DatabaseService db)
+    public CoinAnalysisViewModel() : this(null!, "", "") { }
+    public CoinAnalysisViewModel(DatabaseService db) : this(db, "", "") { }
+    public CoinAnalysisViewModel(DatabaseService db, string initialSymbol = "", string autoAction = "")
     {
         _db = db;
+        if (!string.IsNullOrWhiteSpace(initialSymbol))
+        {
+            Symbol = initialSymbol;
+            // 坑位直达：自动执行分析或持有查询
+            if (autoAction == "analyze")
+                _ = AnalyzeAsync();
+            else if (autoAction == "holder")
+                _ = QueryHolderAsync();
+        }
     }
 
     [RelayCommand]

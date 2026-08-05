@@ -21,6 +21,27 @@ public partial class HistoryWindow : Window
             int.TryParse(tag, out var hours) && DataContext is ViewModels.HistoryViewModel vm)
         {
             vm.TimeRangeHours = hours;
+            vm.IsCustomRange = false;
+            var normalBg = new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromRgb(0xE0, 0xE0, 0xE0));
+            var activeBg = new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromRgb(0x1E, 0x90, 0xFF));
+            var white = System.Windows.Media.Brushes.White;
+            foreach (var b in new[] { Btn24h, Btn72h, Btn7d, BtnCustom })
+            {
+                b.Background = normalBg;
+                b.Foreground = System.Windows.Media.Brushes.Black;
+            }
+            btn.Background = activeBg;
+            btn.Foreground = white;
+        }
+    }
+
+    private void CustomRange_Click(object sender, System.Windows.RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && DataContext is ViewModels.HistoryViewModel vm)
+        {
+            vm.IsCustomRange = true;
             var normalBg = new System.Windows.Media.SolidColorBrush(
                 System.Windows.Media.Color.FromRgb(0xE0, 0xE0, 0xE0));
             var activeBg = new System.Windows.Media.SolidColorBrush(

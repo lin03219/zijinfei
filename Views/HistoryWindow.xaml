@@ -1,4 +1,4 @@
-<Window x:Class="FundingRateMonitor.Views.HistoryWindow"
+﻿<Window x:Class="FundingRateMonitor.Views.HistoryWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:FundingRateMonitor.ViewModels"
@@ -34,6 +34,7 @@
                 <Button x:Name="Btn24h" Content="24h" FontSize="10" Padding="4,2" Margin="0,0,3,0" Click="TimeRange_Click" Tag="24"/>
                 <Button x:Name="Btn72h" Content="72h" FontSize="10" Padding="4,2" Margin="0,0,3,0" Click="TimeRange_Click" Tag="72"/>
                 <Button x:Name="Btn7d" Content="7d" FontSize="10" Padding="4,2" Margin="0,0,3,0" Click="TimeRange_Click" Tag="168"/>
+                <Button x:Name="BtnCustom" Content="自选" FontSize="10" Padding="4,2" Margin="0,0,3,0" Click="CustomRange_Click"/>
                 <TextBlock Text="输入币种:" VerticalAlignment="Center" Margin="12,0,6,0" Foreground="#555555"/>
                 <TextBox Text="{Binding QuerySymbol, UpdateSourceTrigger=PropertyChanged}" 
                          Width="100" VerticalAlignment="Center"
@@ -41,6 +42,14 @@
                 <Button Content="查询" Width="70" Margin="8,0,0,0"
                         Command="{Binding QueryCommand}"
                         Background="#1E90FF" Foreground="#FFFFFF"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding IsCustomRange, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="自选范围:" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#555555"/>
+                <DatePicker SelectedDate="{Binding CustomStartDate}" Width="110" FontSize="11" VerticalAlignment="Center"/>
+                <ComboBox ItemsSource="{Binding HourOptions}" SelectedItem="{Binding CustomStartHour}" Width="55" FontSize="11" Margin="3,0,0,0" VerticalAlignment="Center"/>
+                <TextBlock Text="至" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="#555555"/>
+                <DatePicker SelectedDate="{Binding CustomEndDate}" Width="110" FontSize="11" Margin="3,0,0,0" VerticalAlignment="Center"/>
+                <ComboBox ItemsSource="{Binding HourOptions}" SelectedItem="{Binding CustomEndHour}" Width="55" FontSize="11" Margin="3,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
         </StackPanel>
 
@@ -73,7 +82,37 @@
             </StackPanel>
             <StackPanel Grid.Column="5" HorizontalAlignment="Center"
                         Visibility="{Binding DiffVisible, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Text="{Binding DiffLabel}" Foreground="#1E90FF" FontWeight="Bold" FontSize="10"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <TextBlock Text="{Binding DiffEx1}" FontSize="10">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="#1E90FF"/>
+                                <Setter Property="FontWeight" Value="Normal"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DiffEx1Wins}" Value="True">
+                                        <Setter Property="Foreground" Value="#00A000"/>
+                                        <Setter Property="FontWeight" Value="Bold"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Text="-" Foreground="#1E90FF" FontSize="10"/>
+                    <TextBlock Text="{Binding DiffEx2}" FontSize="10">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="#1E90FF"/>
+                                <Setter Property="FontWeight" Value="Normal"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DiffEx2Wins}" Value="True">
+                                        <Setter Property="Foreground" Value="#00A000"/>
+                                        <Setter Property="FontWeight" Value="Bold"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
                 <TextBlock Text="{Binding DiffAccumulated, StringFormat='差/{0}'}" 
                            Foreground="#1E90FF" FontWeight="Bold"/>
             </StackPanel>

@@ -99,9 +99,36 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void OpenCoinAnalysis()
+    private void OpenCoinAnalysis() => OpenSlotAnalysis("");
+
+    [RelayCommand]
+    private void OpenSlotAnalysis(string symbol)
     {
-        new Views.CoinAnalysisWindow { DataContext = new CoinAnalysisViewModel(_db), Owner = Application.Current.MainWindow }.ShowDialog();
+        new Views.CoinAnalysisWindow
+        {
+            DataContext = new CoinAnalysisViewModel(_db, symbol ?? "", "analyze"),
+            Owner = Application.Current.MainWindow
+        }.ShowDialog();
+    }
+
+    [RelayCommand]
+    private void OpenSlotHolder(string symbol)
+    {
+        new Views.CoinAnalysisWindow
+        {
+            DataContext = new CoinAnalysisViewModel(_db, symbol ?? "", "holder"),
+            Owner = Application.Current.MainWindow
+        }.ShowDialog();
+    }
+
+    [RelayCommand]
+    private void OpenSlotHistory(string symbol)
+    {
+        new Views.HistoryWindow
+        {
+            DataContext = new HistoryViewModel(_config, symbol ?? "", true),
+            Owner = Application.Current.MainWindow
+        }.ShowDialog();
     }
 
     [RelayCommand]

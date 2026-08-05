@@ -95,10 +95,21 @@
                                             <TextBlock Text=" "/>
                                             <TextBlock Text="{Binding DataContext.CurrentTime, RelativeSource={RelativeSource AncestorType=Window}}" Foreground="#555555" FontSize="10" VerticalAlignment="Center"/>
                                         </StackPanel>
-                                        <TextBlock Text="✕" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                   Foreground="#D00000" FontWeight="Bold" FontSize="12"
-                                                   Cursor="Hand" Tag="{Binding Symbol}"
-                                                   MouseLeftButtonDown="SlotClose_Click"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Button Content="历史" FontSize="9" Padding="3,1" Margin="0,0,2,0" Cursor="Hand"
+                                                    Command="{Binding DataContext.OpenSlotHistoryCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding Symbol}"/>
+                                            <Button Content="分析" FontSize="9" Padding="3,1" Margin="0,0,2,0" Cursor="Hand"
+                                                    Command="{Binding DataContext.OpenSlotAnalysisCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding Symbol}"/>
+                                            <Button Content="持有" FontSize="9" Padding="3,1" Margin="0,0,2,0" Cursor="Hand"
+                                                    Command="{Binding DataContext.OpenSlotHolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding Symbol}"/>
+                                            <TextBlock Text="✕" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                       Foreground="#D00000" FontWeight="Bold" FontSize="12"
+                                                       Cursor="Hand" Tag="{Binding Symbol}"
+                                                       MouseLeftButtonDown="SlotClose_Click"/>
+                                        </StackPanel>
                                     </Grid>
                                 </Border>
 
