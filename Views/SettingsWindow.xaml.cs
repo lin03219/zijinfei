@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -50,6 +50,20 @@ public partial class SettingsWindow : Window
     {
         pwd.Password = value ?? "";
     }
+
+    private async void FeishuTest_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not ViewModels.SettingsViewModel vm) return;
+        if (string.IsNullOrWhiteSpace(vm.FeishuWebhook))
+        {
+            MessageBox.Show("请先填写飞书 Webhook 地址", "飞书提醒", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var (ok, detail) = await Services.FeishuService.TestAsync(vm.FeishuWebhook, vm.FeishuWebhookSecret);
+        MessageBox.Show(ok ? "测试消息已发送，请到飞书群查看" : "发送失败：" + detail, "飞书提醒",
+                        MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+    }
+
 
     private void ToggleEye_Click(object sender, RoutedEventArgs e)
     {

@@ -211,6 +211,30 @@
                     </StackPanel>
                 </GroupBox>
 
+
+                <GroupBox Header="飞书提醒" Foreground="#1E90FF" BorderBrush="#C0C0C0" Padding="6" Margin="0,6,0,6">
+                    <GroupBox.ToolTip>
+                        <ToolTip Content="勾选后告警触发时推送飞书机器人；Webhook 留空则不推送"/>
+                    </GroupBox.ToolTip>
+                    <StackPanel>
+                        <CheckBox Content="启用飞书提醒" IsChecked="{Binding FeishuReminderEnabled}" Margin="0,3"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,3">
+                            <TextBlock Text="地址:" VerticalAlignment="Center" Width="40"/>
+                            <TextBox Text="{Binding FeishuWebhook, UpdateSourceTrigger=PropertyChanged}" Width="125" Height="24" FontSize="10"/>
+                            <Button Content="测试" Width="40" Height="24" Margin="4,0,0,0" FontSize="10" Click="FeishuTest_Click"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,3">
+                            <TextBlock Text="密钥:" VerticalAlignment="Center" Width="40"/>
+                            <TextBox Text="{Binding FeishuWebhookSecret, UpdateSourceTrigger=PropertyChanged}" Width="165" Height="24" FontSize="10"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,3">
+                            <TextBlock Text="间隔:" VerticalAlignment="Center" Width="40"/>
+                            <TextBox Text="{Binding FeishuReminderInterval, UpdateSourceTrigger=PropertyChanged}" Width="45" Height="24" TextAlignment="Center" FontSize="10"/>
+                            <TextBlock Text="秒" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="#888"/>
+                        </StackPanel>
+                        <TextBlock Text="间隔=条件满足时持续提醒的频率（秒）；机器人开启『签名校验』时需填密钥" FontSize="9" Foreground="#AAA" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </GroupBox>
                 <GroupBox Header="网络代理" Foreground="#1E90FF" BorderBrush="#C0C0C0" Padding="6" Margin="0,0,0,6">
                     <StackPanel>
                         <CheckBox Content="启用代理" IsChecked="{Binding ProxyEnabled}" Margin="0,3"/>

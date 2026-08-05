@@ -53,15 +53,46 @@ public partial class CoinSlot : ObservableObject
     private decimal? _okxMark, _okxIndex;
     private decimal? _kucoinMark, _kucoinIndex;
 
-    // 各交易所独立告警设置
-    [ObservableProperty] private bool _binanceAlertSound = false;
-    [ObservableProperty] private decimal _binanceAlertThreshold = 0.0001m;
-    [ObservableProperty] private bool _bybitAlertSound = false;
-    [ObservableProperty] private decimal _bybitAlertThreshold = 0.0001m;
-    [ObservableProperty] private bool _okxAlertSound = false;
-    [ObservableProperty] private decimal _okxAlertThreshold = 0.0001m;
-    [ObservableProperty] private bool _kucoinAlertSound = false;
-    [ObservableProperty] private decimal _kucoinAlertThreshold = 0.0001m;
+    // 各交易所独立告警设置（声音或阈值任一开启即视为告警启用，表头变红）
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BinanceAlertActive))]
+    private bool _binanceAlertSound = false;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BinanceAlertActive))]
+    private decimal _binanceAlertThreshold = 0m;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BybitAlertActive))]
+    private bool _bybitAlertSound = false;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BybitAlertActive))]
+    private decimal _bybitAlertThreshold = 0m;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OkxAlertActive))]
+    private bool _okxAlertSound = false;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OkxAlertActive))]
+    private decimal _okxAlertThreshold = 0m;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KucoinAlertActive))]
+    private bool _kucoinAlertSound = false;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KucoinAlertActive))]
+    private decimal _kucoinAlertThreshold = 0m;
+
+    // 声音或阈值任一开启即视为告警启用（主窗口表头变红）
+    public bool BinanceAlertActive => BinanceAlertSound || BinanceAlertThreshold > 0;
+    public bool BybitAlertActive => BybitAlertSound || BybitAlertThreshold > 0;
+    public bool OkxAlertActive => OkxAlertSound || OkxAlertThreshold > 0;
+    public bool KucoinAlertActive => KucoinAlertSound || KucoinAlertThreshold > 0;
+    // 溢价（点差）预警阈值：null=不启用，与界面显示值（-实际溢价）比较，所见即所得
+    [ObservableProperty] private decimal? _binancePremiumGe;
+    [ObservableProperty] private decimal? _binancePremiumLe;
+    [ObservableProperty] private decimal? _bybitPremiumGe;
+    [ObservableProperty] private decimal? _bybitPremiumLe;
+    [ObservableProperty] private decimal? _okxPremiumGe;
+    [ObservableProperty] private decimal? _okxPremiumLe;
+    [ObservableProperty] private decimal? _kucoinPremiumGe;
+    [ObservableProperty] private decimal? _kucoinPremiumLe;
 
     public string BinanceHeader => $"币安/{BinanceInterval}时/{BinanceCap:0.00}";
     public string BybitHeader => $"BIT/{BybitInterval}时/{BybitCap:0.00}";

@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FundingRateMonitor.Models;
 using FundingRateMonitor.Services;
@@ -42,6 +42,10 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _cooldownEnabled;
     [ObservableProperty] private int _cooldownSeconds;
     [ObservableProperty] private bool _settlementEnabled;
+    [ObservableProperty] private bool _feishuReminderEnabled;
+    [ObservableProperty] private string _feishuWebhook = "";
+    [ObservableProperty] private string _feishuWebhookSecret = "";
+    [ObservableProperty] private int _feishuReminderInterval = 60;
     [ObservableProperty] private int _settlementMinutes;
 
     [ObservableProperty] private bool _binanceSettleEnabled;
@@ -109,6 +113,10 @@ public partial class SettingsViewModel : ObservableObject
         CooldownSeconds = a.CooldownSeconds;
         SettlementEnabled = a.SettlementReminderEnabled;
         SettlementMinutes = a.SettlementReminderMinutes;
+        FeishuReminderEnabled = config.FeishuReminderEnabled;
+        FeishuWebhook = config.FeishuWebhook ?? "";
+        FeishuWebhookSecret = config.FeishuWebhookSecret ?? "";
+        FeishuReminderInterval = config.FeishuReminderInterval;
 
         BinanceSettleEnabled = _config.BinanceSettlementPoll.Enabled;
         BinanceSettleInterval = _config.BinanceSettlementPoll.IntervalSeconds;
@@ -137,6 +145,8 @@ public partial class SettingsViewModel : ObservableObject
     }
 
     public event Action? OnProxyConfigChanged;
+    /// <summary>记录上限变更通知（参数为最新上限）</summary>
+    public event Action<int>? OnMaxRateRowsLimitChanged;
 
     [RelayCommand]
     private void Save()
@@ -160,6 +170,10 @@ public partial class SettingsViewModel : ObservableObject
         _config.OkxPassphrase = OkxPassphrase;
         _config.KucoinApiKey = KucoinApiKey;
         _config.KucoinApiSecret = KucoinApiSecret;
+        _config.FeishuReminderEnabled = FeishuReminderEnabled;
+        _config.FeishuWebhook = FeishuWebhook;
+        _config.FeishuWebhookSecret = FeishuWebhookSecret;
+        _config.FeishuReminderInterval = FeishuReminderInterval;
 
         var a = _config.AlertRules;
         a.SoundNotify = SoundNotify;
@@ -203,6 +217,7 @@ public partial class SettingsViewModel : ObservableObject
 
         ConfigService.Save(_config);
         try { OnProxyConfigChanged?.Invoke(); } catch { }
+        try { OnMaxRateRowsLimitChanged?.Invoke(MaxRateRows); } catch { }
 
         foreach (var win in System.Windows.Application.Current.Windows)
         {
@@ -240,6 +255,10 @@ public partial class SettingsViewModel : ObservableObject
         CooldownEnabled = true;
         CooldownSeconds = 60;
         SettlementEnabled = true;
+        FeishuReminderEnabled = false;
+        FeishuWebhook = "";
+        FeishuWebhookSecret = "";
+        FeishuReminderInterval = 60;
         SettlementMinutes = 5;
 
         BinanceSettleEnabled = false; BinanceSettleInterval = 1;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -62,6 +62,14 @@ public class ExchangeManager : IDisposable
         _ = InitSymbolAsync(symbol, slot);
     }
 
+    /// <summary>实时更新记录上限：立即对所有坑位生效（含裁剪），后续新增坑位也按新上限</summary>
+    public void SetMaxRows(int maxRows)
+    {
+        _maxRows = Math.Max(1, maxRows);
+        foreach (var slot in Slots)
+            slot.MaxRows = _maxRows;
+    }
+
     private async Task InitSymbolAsync(string symbol, CoinSlot slot)
     {
         try
@@ -123,7 +131,6 @@ public class ExchangeManager : IDisposable
                     var t = conn.Binance?.LastServerTime;
                     HandleRateWithHealth(symbol, "币安", r, n, t);
                 };
-                conn.Binance.OnInstrumentInfoUpdated += (ex, i, c) => UpdateSlotInstrumentInfo(symbol, ex, i, c);
                 conn.Binance.OnPriceUpdated += (ex, m, idx) => UpdateSlotPrice(symbol, ex, m, idx);
                 conn.Binance.Connect(symbol);
                 connected.Add("币安");
@@ -267,6 +274,8 @@ public class ExchangeManager : IDisposable
     {
         System.Windows.Application.Current?.Dispatcher.Invoke(() =>
         {
+            // 只接受交易所真实存在的结算间隔（1/2/4/8 小时），其它值一律忽略，防止断线/异常推导污染显示
+            if (intervalHours is not (1 or 2 or 4 or 8)) return;
             var slot = Slots.FirstOrDefault(s => s.Symbol == symbol);
             if (slot == null) return;
 
@@ -297,7 +306,22 @@ public class ExchangeManager : IDisposable
         System.Windows.Application.Current?.Dispatcher.Invoke(() =>
         {
             var slot = Slots.FirstOrDefault(s => s.Symbol == symbol);
-            slot?.UpdateMarkIndex(exchange, mark, index);
+            if (slot == null) return;
+            slot.UpdateMarkIndex(exchange, mark, index);
+            // 溢价（点差）阈值检查：按界面显示值比较（显示值 = -实际溢价，用户看到什么就按什么设阈值）
+            var premium = exchange switch
+            {
+                "币安" => slot.BinancePremium,
+                "BIT" => slot.BybitPremium,
+                "OK" => slot.OkxPremium,
+                "KU" => slot.KucoinPremium,
+                _ => (decimal?)null
+            };
+            if (premium.HasValue)
+            {
+                var alertMsg = _alertEngine.CheckPremiumAndAlert(symbol, exchange, -premium.Value, slot, _config.FeishuReminderInterval);
+                if (alertMsg != null) OnLog?.Invoke(alertMsg);
+            }
         });
     }
 

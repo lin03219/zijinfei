@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Text;
@@ -64,29 +64,24 @@ public class CoinDetailService
                     row.OpenInterest = FormatVol((oiVal * mpVal).ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
             }
             catch { row.OpenInterest = "--"; }
-            // 多空持仓估算（B方案：总OI × 5分钟快照比率）
-            if (oiVal > 0)
+            // 官方账户多空比（多/空占比，非估算）
+            try
             {
-                try
+                var lsResp = await _http.GetStringAsync($"https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol={pair}&period=5m&limit=1");
+                using var lsDoc = JsonDocument.Parse(lsResp);
+                if (lsDoc.RootElement.ValueKind == JsonValueKind.Array && lsDoc.RootElement.GetArrayLength() > 0)
                 {
-                    var lsResp = await _http.GetStringAsync($"https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol={pair}&period=5m&limit=1");
-                    using var lsDoc = JsonDocument.Parse(lsResp);
-                    if (lsDoc.RootElement.ValueKind == JsonValueKind.Array && lsDoc.RootElement.GetArrayLength() > 0)
+                    var lsItem = lsDoc.RootElement[0];
+                    if (lsItem.TryGetProperty("longAccount", out var la) && lsItem.TryGetProperty("shortAccount", out var sa) &&
+                        decimal.TryParse(la.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var longPct) &&
+                        decimal.TryParse(sa.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var shortPct))
                     {
-                        var lsItem = lsDoc.RootElement[0];
-                        if (lsItem.TryGetProperty("longAccount", out var la) &&
-                            decimal.TryParse(la.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var longRatio))
-                        {
-                            var shortRatio = 1m - longRatio;
-                            var longOi = oiVal * mpVal * (double)longRatio;
-                            var shortOi = oiVal * mpVal * (double)shortRatio;
-                            row.OiLongShort = FormatOiLS(longOi) + "/" + FormatOiLS(shortOi)
-;
-                        }
+                        row.OiLongShort = (longPct * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%/" +
+                                          (shortPct * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%";
                     }
                 }
-                catch { }
             }
+            catch { }
 
             try
             {
@@ -217,6 +212,26 @@ public class CoinDetailService
             else row.OpenInterest = "--";
             if (d.TryGetProperty("markPrice", out var mpElem)) row.MarkPrice = mpElem.GetString();
 
+            // 官方账户多空比（多/空占比，非估算）
+            try
+            {
+                var lsResp = await _http.GetStringAsync("https://api.bybit.com/v5/market/account-ratio?category=linear&symbol=" + pair + "&period=5min");
+                using var lsDoc = JsonDocument.Parse(lsResp);
+                if (lsDoc.RootElement.TryGetProperty("result", out var r) &&
+                    r.TryGetProperty("list", out var lsList) && lsList.GetArrayLength() > 0)
+                {
+                    var lsItem = lsList[0];
+                    if (lsItem.TryGetProperty("buyRatio", out var br) && lsItem.TryGetProperty("sellRatio", out var sr) &&
+                        decimal.TryParse(br.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var longPct) &&
+                        decimal.TryParse(sr.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var shortPct))
+                    {
+                        row.OiLongShort = (longPct * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%/" +
+                                          (shortPct * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%";
+                    }
+                }
+            }
+            catch { }
+
             // 全仓/逐仓: 查 spot 杠杆交易对
             try
             {
@@ -328,8 +343,7 @@ public class CoinDetailService
                 if (oid.TryGetProperty("oiUsd", out var oiv))
                 {
                     row.OpenInterest = FormatVol(oiv.GetString());
-                    var oiStr = oiv.GetString();
-                    // 多空持仓估算（B方案：总OI × 5分钟快照比率）
+                    // 官方账户多空比（多/空占比，非估算）
                     try
                     {
                         var lsResp = await _http.GetStringAsync("https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio-contract?ccy=USDT&instId=" + swapId + "&period=5m&limit=1");
@@ -338,17 +352,19 @@ public class CoinDetailService
                             lsData.ValueKind == JsonValueKind.Array && lsData.GetArrayLength() > 0)
                         {
                             var lsItem = lsData[0];
-                            // OKX 返回 [[ts, ratio]]，ratio 是多/空比，需转为多头占比
-                            if (lsItem.ValueKind == JsonValueKind.Array && lsItem.GetArrayLength() >= 2 &&
-                                decimal.TryParse(lsItem[1].GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lsRatio) &&
-                                decimal.TryParse(oiStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var oiDec))
+                            // OKX 兼容旧格式 [[ts, ratio]] 和新格式 {"value":[ts, ratio]}，ratio 是多/空比
+                            string? lsRatioStr = null;
+                            if (lsItem.ValueKind == JsonValueKind.Array && lsItem.GetArrayLength() >= 2)
+                                lsRatioStr = lsItem[1].GetString();
+                            else if (lsItem.ValueKind == JsonValueKind.Object && lsItem.TryGetProperty("value", out var v) &&
+                                     v.ValueKind == JsonValueKind.Array && v.GetArrayLength() >= 2)
+                                lsRatioStr = v[1].GetString();
+                            if (lsRatioStr != null &&
+                                decimal.TryParse(lsRatioStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lsRatio))
                             {
-                                var longRatio = lsRatio / (1m + lsRatio);
-                                var shortRatio = 1m - longRatio;
-                                var longOi = oiDec * longRatio;
-                                var shortOi = oiDec * shortRatio;
-                                row.OiLongShort = FormatOiLS((double)longOi) + "/" + FormatOiLS((double)shortOi);
-
+                                var longPct = lsRatio / (1 + lsRatio) * 100;
+                                row.OiLongShort = longPct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%/" +
+                                                  (100 - longPct).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%";
                             }
                         }
                     }
@@ -531,14 +547,6 @@ public class CoinDetailService
         if (chains.Count == 0) return "";
         if (chains.Count <= 5) return string.Join(", ", chains);
         return string.Join(", ", chains.Take(5)) + $" ...共{chains.Count}条";
-    }
-
-    /// <summary>格式化持仓多空（不显示小数）</summary>
-    private static string FormatOiLS(double val)
-    {
-        if (val >= 100_000_000) return (val / 100_000_000).ToString("0") + "亿";
-        if (val >= 10_000) return (val / 10_000).ToString("0") + "万";
-        return val.ToString("0");
     }
 
     private static string FormatVol(string? raw)

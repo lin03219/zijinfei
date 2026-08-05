@@ -118,7 +118,7 @@ public class KucoinWs : IDisposable
             cap = Math.Round(c1.GetDecimal() * 100, 2);
         }
 
-        if (intervalHours > 0 && intervalHours <= 24)
+        if (intervalHours is 1 or 2 or 4 or 8)
         {
             if (intervalHours != _lastGranularityHours || cap != _lastCap)
             {
@@ -276,7 +276,7 @@ public class KucoinWs : IDisposable
                             if (data.TryGetProperty("fundingRateGranularity", out var frg) && frg.TryGetInt64(out var gMs))
                             {
                                 var ih = (int)(gMs / 3600000);
-                                if (ih > 0 && ih <= 24 && ih != _lastGranularityHours)
+                                if (ih is 1 or 2 or 4 or 8 && ih != _lastGranularityHours)
                                 {
                                     _lastGranularityHours = ih;
                                     _settleCollectedHour = DateTime.Now.Hour; RaiseLog("[KU] 结算周期已变更，本小时停止采集");
@@ -307,8 +307,6 @@ public class KucoinWs : IDisposable
     private bool IsInSettleWindow()
     {
         if (_settleConfig == null) return false;
-        // 1小时间隔：不采集
-        if (CurrentIntervalHours == 1) return false;
         if (_settleCollectedHour == DateTime.Now.Hour) return false;
         if (!_settleConfig.StartMinute.HasValue || !_settleConfig.EndMinute.HasValue) return true;
         var now = DateTime.Now;

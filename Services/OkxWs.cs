@@ -167,7 +167,7 @@ public class OkxWs : ExchangeWsBase
                 {
                     var intervalHours = (int)Math.Abs((nftMs - ftMs) / 3600000);
                     // 只在新间隔与上次不同时触发
-                    if (intervalHours > 0 && intervalHours <= 24 && intervalHours != _lastIntervalHours)
+                    if (intervalHours is 1 or 2 or 4 or 8 && intervalHours != _lastIntervalHours)
                     {
                         _lastIntervalHours = intervalHours;
                         decimal? cap = null;
@@ -189,8 +189,6 @@ public class OkxWs : ExchangeWsBase
     private bool IsInSettleWindow()
     {
         if (_settleConfig == null) return false;
-        // 1小时间隔：不采集
-        if (CurrentIntervalHours == 1) return false;
         if (!_settleConfig.StartMinute.HasValue || !_settleConfig.EndMinute.HasValue) return true;
         var now = DateTime.Now;
         var startTotal = _settleConfig.StartMinute.Value * 60 + (_settleConfig.StartSecond ?? 0);

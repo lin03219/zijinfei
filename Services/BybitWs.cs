@@ -10,7 +10,6 @@ namespace FundingRateMonitor.Services;
 public class BybitWs : ExchangeWsBase
 {
     private string _currentSymbol = string.Empty;
-    private long _lastNextFundingTime;
     private int _lastInstrumentIntervalHours;
     private readonly SettlementPollConfig? _settleConfig;
     private bool _wasInSettleWindow;
@@ -41,7 +40,6 @@ public class BybitWs : ExchangeWsBase
     public void Connect(string symbol)
     {
         _currentSymbol = symbol;
-        _lastNextFundingTime = 0;
         _lastInstrumentIntervalHours = CurrentIntervalHours;
         _priceCts?.Cancel();
         _priceCts = new CancellationTokenSource();
@@ -78,41 +76,9 @@ public class BybitWs : ExchangeWsBase
                         RaiseRate(_currentSymbol, parsed);
                     }
                 }
-
-                ExtractInstrumentInfo(data);
             }
         }
         catch (Exception ex) { RaiseLog($"[BIT] 解析异常: {ex.Message} | 原始: {message.Substring(0, Math.Min(200, message.Length))}"); }
-    }
-
-    private void ExtractInstrumentInfo(JsonElement data)
-    {
-        if (!data.TryGetProperty("nextFundingTime", out var nft)) return;
-        var nftStr = nft.ValueKind == JsonValueKind.String
-            ? nft.GetString()
-            : nft.GetRawText();
-        if (string.IsNullOrEmpty(nftStr) || !long.TryParse(nftStr, out var nextMs)) return;
-        if (_lastNextFundingTime > 0 && nextMs != _lastNextFundingTime)
-        {
-            var intervalHours = (int)Math.Abs((nextMs - _lastNextFundingTime) / 3600000);
-            // 只在新间隔与上次不同时触发
-            if (intervalHours > 0 && intervalHours <= 24 && intervalHours != _lastInstrumentIntervalHours)
-            {
-                _lastInstrumentIntervalHours = intervalHours;
-                decimal? cap = null;
-                if (data.TryGetProperty("upperFundingRate", out var ufr))
-                {
-                    var capStr = ufr.ValueKind == JsonValueKind.Number
-                        ? ufr.GetRawText()
-                        : ufr.GetString();
-                    if (decimal.TryParse(capStr, out var val))
-                        cap = Math.Round(val * 100, 2);
-                }
-                _settleCollectedHour = DateTime.Now.Hour; RaiseLog("[BIT] 结算周期已变更，本小时停止采集");
-                OnInstrumentInfoUpdated?.Invoke("BIT", intervalHours, cap);
-            }
-        }
-        _lastNextFundingTime = nextMs;
     }
 
     private async Task PollPriceAsync(string symbol, CancellationToken ct)
@@ -170,7 +136,7 @@ public class BybitWs : ExchangeWsBase
                                 if (info.TryGetProperty("fundingInterval", out var fi))
                                 {
                                     var intervalHours = fi.GetInt32() / 60;
-                                    if (intervalHours > 0 && intervalHours <= 24 && intervalHours != _lastInstrumentIntervalHours)
+                                    if (intervalHours is 1 or 2 or 4 or 8 && intervalHours != _lastInstrumentIntervalHours)
                                     {
                                         _lastInstrumentIntervalHours = intervalHours;
                                         decimal? cap = null;
@@ -199,8 +165,6 @@ public class BybitWs : ExchangeWsBase
     private bool IsInSettleWindow()
     {
         if (_settleConfig == null) return false;
-        // 1小时间隔：不采集
-        if (CurrentIntervalHours == 1) return false;
         if (!_settleConfig.StartMinute.HasValue || !_settleConfig.EndMinute.HasValue) return true;
         var now = DateTime.Now;
         var startTotal = _settleConfig.StartMinute.Value * 60 + (_settleConfig.StartSecond ?? 0);

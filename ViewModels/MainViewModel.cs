@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading.Tasks;
 using System.Collections.ObjectModel;
 using System.Windows;
@@ -79,6 +79,8 @@ public partial class MainViewModel : ObservableObject
     private void OpenSettings()
     {
         var vm = new SettingsViewModel(_config);
+        // 记录上限保存后立即对所有坑位生效（含裁剪），无需重启或重推币
+        vm.OnMaxRateRowsLimitChanged += limit => _exchangeManager.SetMaxRows(limit);
         new Views.SettingsWindow { DataContext = vm, Owner = Application.Current.MainWindow }.ShowDialog();
     }
 

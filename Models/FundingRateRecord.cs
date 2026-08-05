@@ -2,17 +2,6 @@
 
 namespace FundingRateMonitor.Models;
 
-public class FundingRateRecord
-{
-    public string Exchange { get; set; } = string.Empty;
-    public string Symbol { get; set; } = string.Empty;
-    public decimal FundingRate { get; set; }
-    public decimal? NextFundingRate { get; set; }
-    public decimal? FundingRateCap { get; set; }
-    public int SettlementInterval { get; set; } = 8;
-    public DateTime NextSettlementTime { get; set; }
-    public DateTime ReceivedAt { get; set; } = DateTime.Now;
-}
 
 public class FundingRateRow
 {

@@ -24,9 +24,11 @@ public partial class MainWindow : Window
 
         InitializeComponent();
 
-        alertEngine.OnAlert += (symbol, msg) =>
+        alertEngine.OnAlert += info =>
         {
-            Dispatcher.Invoke(() => { });
+            // 飞书卡片推送：启用且已填 Webhook 时推送（同一内容按设置间隔去重）
+            if (_config.FeishuReminderEnabled && !string.IsNullOrWhiteSpace(_config.FeishuWebhook))
+                FeishuService.PushCard(_config.FeishuWebhook, _config.FeishuWebhookSecret, info, _config.FeishuReminderInterval);
         };
 
         Closing += (_, _) =>
@@ -65,6 +67,16 @@ public partial class MainWindow : Window
         {
             sv.ScrollToVerticalOffset(sv.VerticalOffset - e.Delta);
             e.Handled = true;
+        }
+    }
+
+    private void Premium_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        // 阻止冒泡到头栏，避免误开币种详情
+        e.Handled = true;
+        if (e.ClickCount >= 2 && sender is FrameworkElement el && el.DataContext is Models.CoinSlot slot)
+        {
+            new Views.PremiumAlertWindow(slot) { Owner = this }.ShowDialog();
         }
     }
 

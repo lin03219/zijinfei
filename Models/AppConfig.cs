@@ -144,6 +144,14 @@ public class AppConfig
 
     public AlertRuleConfig AlertRules { get; set; } = new();
 
+    // 飞书提醒（告警触发时推送到飞书机器人）
+    public bool FeishuReminderEnabled { get; set; } = false;
+    public string FeishuWebhook { get; set; } = "";
+    /// <summary>飞书机器人签名密钥（机器人开启“签名校验”时必填，未开启留空）</summary>
+    /// <summary>飞书持续提醒间隔（秒）：条件满足时每 N 秒推一次</summary>
+    public int FeishuReminderInterval { get; set; } = 60;
+    public string FeishuWebhookSecret { get; set; } = "";
+
     // API 密钥（选填，用于查询全仓/逐仓/开关提等详细信息）
     public string BinanceApiKey { get; set; } = "";
     public string BinanceApiSecret { get; set; } = "";
