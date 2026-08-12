@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -73,7 +73,6 @@ public partial class CoinDetailViewModel : ObservableObject
         }
         finally { IsLoading = false; }
     }
-
 
     [RelayCommand]
     private async Task Refresh()

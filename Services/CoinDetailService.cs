@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Text;
@@ -452,7 +452,14 @@ public class CoinDetailService
                 double.TryParse((oi.ValueKind == JsonValueKind.String ? oi.GetString() : oi.GetRawText()), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var oiVal) &&
                 d.TryGetProperty("markPrice", out var mp) &&
                 double.TryParse(mp.GetRawText(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mpVal))
-                row.OpenInterest = FormatVol((oiVal * mpVal).ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+            {
+                // KuCoin 未平仓量单位为"张"，需乘合约乘数才是币数（TUT=10、BTC=0.001、PEPE=520000）
+                double multiplier = 1;
+                if (d.TryGetProperty("multiplier", out var mult) &&
+                    double.TryParse(mult.GetRawText(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var multVal))
+                    multiplier = multVal;
+                row.OpenInterest = FormatVol((oiVal * multiplier * mpVal).ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+            }
             else row.OpenInterest = "--";
              if (d.TryGetProperty("markPrice", out var mpElem) && decimal.TryParse(mpElem.GetRawText(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var mpDec)) row.MarkPrice = mpDec.ToString("0.######");
 

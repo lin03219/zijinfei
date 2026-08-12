@@ -29,6 +29,24 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _reqInfo = string.Empty;
     [ObservableProperty] private string _infoLog = string.Empty;
     [ObservableProperty] private bool _topMost;
+    [ObservableProperty] private string? _swapSourceSymbol;
+    [ObservableProperty] private string? _swapTargetSymbol;
+    [ObservableProperty] private string _swapHint = string.Empty;
+
+    // 拖拽互换状态变化：同步坑位高亮与提示文字
+    partial void OnSwapSourceSymbolChanged(string? value)
+    {
+        foreach (var s in Slots) s.IsSwapSource = s.Symbol == value;
+        if (SwapTargetSymbol != null && SwapTargetSymbol != value) SwapTargetSymbol = null;
+        SwapHint = string.IsNullOrEmpty(value)
+            ? string.Empty
+            : "按住标题栏拖动，松开在目标坑位完成互换（Esc 取消）";
+    }
+
+    partial void OnSwapTargetSymbolChanged(string? value)
+    {
+        foreach (var s in Slots) s.IsSwapTarget = s.Symbol == value;
+    }
 
     public ObservableCollection<CoinSlot> Slots => _exchangeManager.Slots;
     public ObservableCollection<string> LogHistory { get; } = new();
@@ -40,7 +58,7 @@ public partial class MainViewModel : ObservableObject
         _exchangeManager = exchangeManager;
         _db = db;
 
-        _exchangeManager.OnLog += msg => Application.Current?.Dispatcher.Invoke(() =>
+        _exchangeManager.OnLog += msg => Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             if (msg.Contains("[币安]")) BinanceStatus = msg;
             else if (msg.Contains("[BIT]")) BybitStatus = msg;
@@ -52,7 +70,7 @@ public partial class MainViewModel : ObservableObject
         });
 
         var timer = new System.Timers.Timer(1000);
-        timer.Elapsed += (_, _) => Application.Current?.Dispatcher.Invoke(() =>
+        timer.Elapsed += (_, _) => Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             CurrentTime = DateTime.Now.ToString("MM-dd HH:mm:ss");
             ReqInfo = "币安 " + _exchangeManager.BinanceReqPerMin + "/min(上限1200) | KU " + _exchangeManager.KucoinReqPerMin + "/min(上限600)";
@@ -72,7 +90,15 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void RemoveSymbol(string symbol)
     {
+        if (SwapSourceSymbol == symbol) SwapSourceSymbol = null;
         _exchangeManager.RemoveSymbol(symbol);
+    }
+
+    // 坑位互换：交换后清空交换模式
+    public void SwapSlots(string symbolA, string symbolB)
+    {
+        _exchangeManager.SwapSlots(symbolA, symbolB);
+        SwapSourceSymbol = null;
     }
 
     [RelayCommand]
@@ -146,6 +172,7 @@ public partial class MainViewModel : ObservableObject
         _logViewerOpen = true;
         var win = new LogViewerWindow(LogHistory, () => ReqInfo);
         win.Closed += (_, _) => _logViewerOpen = false;
+        win.Owner = Application.Current?.MainWindow;
         win.Show();
     }
 }

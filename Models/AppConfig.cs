@@ -6,27 +6,28 @@
 public class AlertRuleConfig
 {
     /// <summary>璐圭巼缁濆鍊奸槇鍊煎憡璀?/summary>
-    public bool AbsoluteThresholdEnabled { get; set; } = true;
+    public bool AbsoluteThresholdEnabled { get; set; } = false;
     public decimal AbsoluteThreshold { get; set; } = 0.50m;
 
     /// <summary>鐩搁偦涓ゆ鍙樺姩骞呭害鍛婅</summary>
-    public bool ChangeThresholdEnabled { get; set; } = true;
+    public bool ChangeThresholdEnabled { get; set; } = false;
     public decimal ChangeThreshold { get; set; } = 0.10m;
 
     /// <summary>姝ｈ礋缈昏浆鍛婅</summary>
-    public bool SignFlipEnabled { get; set; } = true;
+    public bool SignFlipEnabled { get; set; } = false;
 
     /// <summary>璺ㄦ墍鏈€澶т环宸憡璀?/summary>
-    public bool CrossExchangeSpreadEnabled { get; set; } = true;
+    public bool CrossExchangeSpreadEnabled { get; set; } = false;
     public decimal CrossExchangeSpreadThreshold { get; set; } = 0.05m;
 
     /// <summary>鍛婅鍐峰嵈</summary>
-    public bool CooldownEnabled { get; set; } = true;
+    public bool CooldownEnabled { get; set; } = false;
     public int CooldownSeconds { get; set; } = 60;
 
     /// <summary>缁撶畻鍓嶆彁閱?/summary>
-    public bool SettlementReminderEnabled { get; set; } = true;
+    public bool SettlementReminderEnabled { get; set; } = false;
     public int SettlementReminderMinutes { get; set; } = 5;
+
 
     /// <summary>鎸囧畾甯佺鍛婅</summary>
     public bool SpecifiedCoinsEnabled { get; set; } = false;
@@ -42,7 +43,7 @@ public class AlertRuleConfig
     public bool PopupNotify { get; set; } = true;
 
     /// <summary>澹伴煶鎾姤</summary>
-    public bool SoundNotify { get; set; } = true;
+    public bool SoundNotify { get; set; } = false;
     public int SoundVolume { get; set; } = 80;
 }
 
@@ -128,7 +129,7 @@ public class AppConfig
 {
     public bool ShowPredictedRate { get; set; } = true;
     public bool FlashOnChange { get; set; } = true;
-    public int MaxRateRows { get; set; } = 20;
+    public int MaxRateRows { get; set; } = 5;
     public double BinancePollingInterval { get; set; } = 1.0;
     public double KucoinPollingInterval { get; set; } = 1.0;
     public double KucoinPremiumPollingInterval { get; set; } = 3.0;
@@ -149,7 +150,7 @@ public class AppConfig
     public string FeishuWebhook { get; set; } = "";
     /// <summary>飞书机器人签名密钥（机器人开启“签名校验”时必填，未开启留空）</summary>
     /// <summary>飞书持续提醒间隔（秒）：条件满足时每 N 秒推一次</summary>
-    public int FeishuReminderInterval { get; set; } = 60;
+    public int FeishuReminderInterval { get; set; } = 1;
     public string FeishuWebhookSecret { get; set; } = "";
 
     // API 密钥（选填，用于查询全仓/逐仓/开关提等详细信息）
@@ -162,12 +163,13 @@ public class AppConfig
     public string OkxPassphrase { get; set; } = "";
     public string KucoinApiKey { get; set; } = "";
     public string KucoinApiSecret { get; set; } = "";
+    /// <summary>CoinMarketCap API Key（币种详情市值数据源，币安口径）</summary>
 
     public AnnounceConfig Announce { get; set; } = new();
 
     // 资金费结算周期轮询配置
-    public SettlementPollConfig BinanceSettlementPoll { get; set; } = new() { Enabled = false };
+    public SettlementPollConfig BinanceSettlementPoll { get; set; } = new() { Enabled = true, StartMinute = 0, StartSecond = 0, EndMinute = 3, EndSecond = 0 };
     public SettlementPollConfig BybitSettlementPoll { get; set; } = new() { Enabled = true, StartMinute = 0, StartSecond = 0, EndMinute = 3, EndSecond = 0 };
     public SettlementPollConfig OkxSettlementPoll { get; set; } = new() { Enabled = true, StartMinute = 0, StartSecond = 0, EndMinute = 3, EndSecond = 0 };
-    public SettlementPollConfig KucoinSettlementPoll { get; set; } = new() { Enabled = true };
+    public SettlementPollConfig KucoinSettlementPoll { get; set; } = new() { Enabled = true, StartMinute = 0, StartSecond = 0, EndMinute = 59, EndSecond = 59 };
 }

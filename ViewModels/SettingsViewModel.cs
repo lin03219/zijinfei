@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FundingRateMonitor.Models;
 using FundingRateMonitor.Services;
@@ -238,32 +238,32 @@ public partial class SettingsViewModel : ObservableObject
         BinancePollingInterval = 1.0;
         KucoinPollingInterval = 1.0;
         KucoinPremiumPollingInterval = 3.0;
-        MaxRateRows = 20;
+        MaxRateRows = 5;
         ProxyEnabled = false;
         ProxyAddress = "127.0.0.1:7890";
         BinanceEnabled = BybitEnabled = OkxEnabled = KucoinEnabled = true;
 
-        SoundNotify = true;
+        SoundNotify = false;
         SoundVolume = 80;
-        AbsoluteEnabled = true;
+        AbsoluteEnabled = false;
         AbsoluteThreshold = 0.50m;
-        ChangeEnabled = true;
+        ChangeEnabled = false;
         ChangeThreshold = 0.10m;
-        SignFlipEnabled = true;
-        CrossSpreadEnabled = true;
+        SignFlipEnabled = false;
+        CrossSpreadEnabled = false;
         CrossSpreadThreshold = 0.05m;
-        CooldownEnabled = true;
+        CooldownEnabled = false;
         CooldownSeconds = 60;
-        SettlementEnabled = true;
+        SettlementEnabled = false;
         FeishuReminderEnabled = false;
         FeishuWebhook = "";
         FeishuWebhookSecret = "";
-        FeishuReminderInterval = 60;
+        FeishuReminderInterval = 1;
         SettlementMinutes = 5;
 
-        BinanceSettleEnabled = false; BinanceSettleInterval = 1;
-        BinanceSettleStartMin = ""; BinanceSettleStartSec = "00";
-        BinanceSettleEndMin = ""; BinanceSettleEndSec = "00";
+        BinanceSettleEnabled = true; BinanceSettleInterval = 1;
+        BinanceSettleStartMin = "00"; BinanceSettleStartSec = "00";
+        BinanceSettleEndMin = "03"; BinanceSettleEndSec = "00";
         BybitSettleEnabled = true; BybitSettleInterval = 1;
         BybitSettleStartMin = "00"; BybitSettleStartSec = "00";
         BybitSettleEndMin = "03"; BybitSettleEndSec = "00";
@@ -271,7 +271,7 @@ public partial class SettingsViewModel : ObservableObject
         OkxSettleStartMin = "00"; OkxSettleStartSec = "00";
         OkxSettleEndMin = "03"; OkxSettleEndSec = "00";
         KucoinSettleEnabled = true; KucoinSettleInterval = 1;
-        KucoinSettleStartMin = ""; KucoinSettleStartSec = "";
-        KucoinSettleEndMin = ""; KucoinSettleEndSec = "";
+        KucoinSettleStartMin = "00"; KucoinSettleStartSec = "00";
+        KucoinSettleEndMin = "59"; KucoinSettleEndSec = "59";
     }
 }

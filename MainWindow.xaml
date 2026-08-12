@@ -5,7 +5,8 @@
         Title="" Height="600" Width="386"
         MinHeight="500" MinWidth="386"
         WindowStartupLocation="CenterScreen"
-        Background="#F0F0F0">
+        Background="#F0F0F0"
+        PreviewKeyDown="Window_PreviewKeyDown">
     <Grid Margin="6">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/><RowDefinition Height="*"/>
@@ -15,12 +16,16 @@
         <!-- 顶部 -->
         <Border Grid.Row="0" Background="#FFFFFF" CornerRadius="6" Padding="6" Margin="0,0,0,6">
             <Grid>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Left">
                     <TextBlock Text="币种:" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#555555" FontSize="11"/>
                     <TextBox Text="{Binding InputSymbol, UpdateSourceTrigger=PropertyChanged}" Width="70" Height="26" VerticalAlignment="Center" KeyDown="InputSymbol_KeyDown" FontSize="11"/>
                     <Button Content="添加" Width="50" Height="26" Margin="4,0,0,0" FontSize="11" Command="{Binding AddSymbolCommand}"/>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button Content="📊 历史" FontSize="10" Padding="4,2" Margin="0,0,4,0" Command="{Binding OpenHistoryCommand}"/>
                     <Button Content="📈 分析" FontSize="10" Padding="4,2" Margin="0,0,4,0" Command="{Binding OpenCoinAnalysisCommand}"/>
                     <Button Content="⚙ 设置" FontSize="10" Padding="4,2" Margin="0,0,4,0" Command="{Binding OpenSettingsCommand}"/>
@@ -40,6 +45,19 @@
                         </Button.Style>
                     </Button>
                 </StackPanel>
+                <TextBlock Grid.Row="1" Text="{Binding SwapHint}" Foreground="#1E90FF" FontSize="10"
+                           FontWeight="Bold" Margin="0,4,0,0" TextTrimming="CharacterEllipsis">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Visible"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SwapHint}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
             </Grid>
         </Border>
 
@@ -56,10 +74,25 @@
                                 </Grid.RowDefinitions>
 
                                 <!-- 标题栏 -->
-                                <Border Grid.Row="0" Background="#EAEAEA" CornerRadius="6,6,0,0" Padding="6,3" Cursor="Hand" MouseLeftButtonDown="SlotHeader_DoubleClick">
+                                <Border Grid.Row="0" Background="#EAEAEA" CornerRadius="6,6,0,0" Padding="6,3"
+                                        MouseLeftButtonDown="SlotHeader_MouseDown" MouseMove="SlotHeader_MouseMove" MouseLeftButtonUp="SlotHeader_MouseUp">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="BorderBrush" Value="Transparent"/>
+                                            <Setter Property="BorderThickness" Value="2"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSwapSource}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="#1E90FF"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsSwapTarget}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="#00A000"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
                                     <Grid>
                                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Orientation="Horizontal">
-                                            <TextBlock Text="{Binding Symbol}" Foreground="#1E90FF" FontWeight="Bold" FontSize="12"/>
+                                            <TextBlock Text="{Binding Symbol}" Foreground="#1E90FF" FontWeight="Bold" FontSize="12" Cursor="Hand" MouseLeftButtonDown="SlotHeader_DoubleClick"/>
                                             <TextBlock Text="费率" VerticalAlignment="Center" Margin="4,0,0,0" Cursor="Hand"
                                                          MouseLeftButtonDown="ModeToggle_Click">
                                                         <TextBlock.Style>

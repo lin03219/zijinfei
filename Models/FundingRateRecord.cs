@@ -1,25 +1,27 @@
 ﻿using System;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace FundingRateMonitor.Models;
 
 
-public class FundingRateRow
+/// <summary>历史费率行（INPC 支持：行内属性变化直接刷新界面，避免整行重建）</summary>
+public partial class FundingRateRow : ObservableObject
 {
-    public DateTime ReceivedAt { get; set; }
-    public decimal? BinanceRate { get; set; }
-    public decimal? BybitRate { get; set; }
-    public decimal? OkxRate { get; set; }
-    public decimal? KucoinRate { get; set; }
-    public int BinanceDirection { get; set; }
-    public int BybitDirection { get; set; }
-    public int OkxDirection { get; set; }
-    public int KucoinDirection { get; set; }
-    public decimal? BinanceDiff { get; set; }
-    public decimal? BybitDiff { get; set; }
-    public decimal? OkxDiff { get; set; }
-    public decimal? KucoinDiff { get; set; }
+    [ObservableProperty] private DateTime _receivedAt;
+    [ObservableProperty] private decimal? _binanceRate;
+    [ObservableProperty] private decimal? _bybitRate;
+    [ObservableProperty] private decimal? _okxRate;
+    [ObservableProperty] private decimal? _kucoinRate;
+    [ObservableProperty] private int _binanceDirection;
+    [ObservableProperty] private int _bybitDirection;
+    [ObservableProperty] private int _okxDirection;
+    [ObservableProperty] private int _kucoinDirection;
+    [ObservableProperty] private decimal? _binanceDiff;
+    [ObservableProperty] private decimal? _bybitDiff;
+    [ObservableProperty] private decimal? _okxDiff;
+    [ObservableProperty] private decimal? _kucoinDiff;
     /// <summary>行级模式开关，由 CoinSlot 同步</summary>
-    public bool ShowDiff { get; set; }
+    [ObservableProperty] private bool _showDiff;
 }
 
 public class SettlementRecord

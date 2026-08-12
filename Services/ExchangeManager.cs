@@ -16,6 +16,7 @@ public class ExchangeManager : IDisposable
     private readonly AppConfig _config;
     private readonly AlertEngine _alertEngine;
     private readonly ExchangeInfoService _infoService;
+    private readonly SharedExchangePoller _sharedPoller;
     private readonly IWebProxy? _proxy;
     private int _maxRows;
     private readonly Dictionary<string, SlotConnections> _connections = new();
@@ -27,12 +28,22 @@ public class ExchangeManager : IDisposable
     private readonly Timer _healthTimer;
     private bool _reconnecting;
 
+    // 高频 UI 更新节流：后台线程只记录最新数据，UI 线程每轮合并刷新一次，避免同步 Invoke 阻塞采集线程
+    private readonly object _uiLock = new();
+    private bool _uiFlushQueued;
+    private readonly Dictionary<string, (decimal Rate, decimal? Next, DateTime Time)> _pendingRates = new();
+    private readonly Dictionary<string, (decimal Mark, decimal Index)> _pendingPrices = new();
+    private readonly Dictionary<string, (int IntervalHours, decimal? Cap)> _pendingInstruments = new();
+    private DateTime _lastForceReconnectTime = DateTime.MinValue;
+
+    private Views.RateLimitWindow? _rateLimitWindow;
     public ObservableCollection<CoinSlot> Slots { get; } = new();
     public event Action<string>? OnLog;
 
     public int BinanceReqPerMin => _connections.Values
         .Select(c => c.Binance?.RequestsPerMinute ?? 0).DefaultIfEmpty(0).Max();
-    public int KucoinReqPerMin => 0;
+    public int KucoinReqPerMin => _sharedPoller?.KucoinRequestsPerMinute ?? 0;
+    public int OkReqPerMin => _sharedPoller?.OkRequestsPerMinute ?? 0;
 
     public ExchangeManager(AppConfig config, AlertEngine alertEngine, int maxRows = 2000)
     {
@@ -47,6 +58,15 @@ public class ExchangeManager : IDisposable
         _healthTimer = new Timer(10000) { AutoReset = true };
         _healthTimer.Elapsed += (_, _) => CheckHealth();
         _healthTimer.Start();
+
+        // OK/KU 共享轮询：多币合并低频请求 + 429 指数退避 + 限流弹窗
+        _sharedPoller = new SharedExchangePoller(config, _proxy);
+        _sharedPoller.OnRateUpdated += (ex, symbol, rate, next) => HandleRateWithHealth(symbol, ex, rate, next);
+        _sharedPoller.OnPriceUpdated += (ex, symbol, mark, index) => UpdateSlotPrice(symbol, ex, mark, index);
+        _sharedPoller.OnInstrumentInfoUpdated += (ex, symbol, interval, cap) => UpdateSlotInstrumentInfo(symbol, ex, interval, cap);
+        _sharedPoller.OnRateLimited += ShowRateLimitNotice;
+        _sharedPoller.OnLog += m => OnLog?.Invoke(m);
+
     }
 
     public void AddSymbol(string symbol)
@@ -57,6 +77,7 @@ public class ExchangeManager : IDisposable
 
         var slot = new CoinSlot { Symbol = symbol, MaxRows = _maxRows };
         Slots.Add(slot);
+        _sharedPoller.AddSymbol(symbol);
 
         OnLog?.Invoke("检查 " + symbol + " 支持交易所...");
         _ = InitSymbolAsync(symbol, slot);
@@ -132,6 +153,7 @@ public class ExchangeManager : IDisposable
                     HandleRateWithHealth(symbol, "币安", r, n, t);
                 };
                 conn.Binance.OnPriceUpdated += (ex, m, idx) => UpdateSlotPrice(symbol, ex, m, idx);
+                conn.Binance.OnInstrumentInfoUpdated += (ex, i, c) => UpdateSlotInstrumentInfo(symbol, ex, i, c);
                 conn.Binance.Connect(symbol);
                 connected.Add("币安");
                 break;
@@ -156,13 +178,6 @@ public class ExchangeManager : IDisposable
                 connected.Add("OK");
                 break;
             case "KU":
-                conn.Kucoin = new KucoinWs(_proxy, _config.KucoinSettlementPoll, _config.KucoinPremiumPollingInterval, _config.KucoinPollingInterval);
-                conn.Kucoin.CurrentIntervalHours = slot.KucoinInterval;
-                conn.Kucoin.OnLog += m => WrapLog(symbol, m);
-                conn.Kucoin.OnFundingRateUpdated += (s, r, n) => HandleRateWithHealth(symbol, "KU", r, n);
-                conn.Kucoin.OnInstrumentInfoUpdated += (ex, i, c) => UpdateSlotInstrumentInfo(symbol, ex, i, c);
-                conn.Kucoin.OnPriceUpdated += (ex, m, idx) => UpdateSlotPrice(symbol, ex, m, idx);
-                conn.Kucoin.Connect(symbol);
                 connected.Add("KU");
                 break;
         }
@@ -222,6 +237,13 @@ public class ExchangeManager : IDisposable
                     if (_lastSuccessTimes.TryGetValue(kv.Key, out var lastOk) &&
                         (DateTime.Now - lastOk).TotalSeconds > 15)
                     {
+                        // 60 秒内已触发过全量重连则先压计数，避免网络抖动导致重连风暴
+                        if ((DateTime.Now - _lastForceReconnectTime).TotalSeconds < 60)
+                        {
+                            _networkErrorCounts[kv.Key] = 0;
+                            return;
+                        }
+                        _lastForceReconnectTime = DateTime.Now;
                         OnLog?.Invoke($"[健康检查] {kv.Key} 连续{kv.Value}次失败，触发全量重连...");
                         _networkErrorCounts[kv.Key] = 0;
                         _ = ForceReconnectAllAsync();
@@ -272,57 +294,72 @@ public class ExchangeManager : IDisposable
 
     private void UpdateSlotInstrumentInfo(string symbol, string exchange, int intervalHours, decimal? cap)
     {
-        System.Windows.Application.Current?.Dispatcher.Invoke(() =>
-        {
-            // 只接受交易所真实存在的结算间隔（1/2/4/8 小时），其它值一律忽略，防止断线/异常推导污染显示
-            if (intervalHours is not (1 or 2 or 4 or 8)) return;
-            var slot = Slots.FirstOrDefault(s => s.Symbol == symbol);
-            if (slot == null) return;
+        lock (_uiLock)
+            _pendingInstruments[$"{symbol}|{exchange}"] = (intervalHours, cap);
+        ScheduleUiFlush();
+    }
 
-            switch (exchange)
-            {
-                case "币安":
-                    if (slot.BinanceInterval != intervalHours) slot.BinanceInterval = intervalHours;
-                    if (cap.HasValue && slot.BinanceCap != cap) slot.BinanceCap = cap.Value;
-                    break;
-                case "BIT":
-                    if (slot.BybitInterval != intervalHours) slot.BybitInterval = intervalHours;
-                    if (cap.HasValue && slot.BybitCap != cap) slot.BybitCap = cap.Value;
-                    break;
-                case "OK":
-                    if (slot.OkxInterval != intervalHours) slot.OkxInterval = intervalHours;
-                    if (cap.HasValue && slot.OkxCap != cap) slot.OkxCap = cap.Value;
-                    break;
-                case "KU":
-                    if (slot.KucoinInterval != intervalHours) slot.KucoinInterval = intervalHours;
-                    if (cap.HasValue && slot.KucoinCap != cap) slot.KucoinCap = cap.Value;
-                    break;
-            }
-        });
+    private void ApplySlotInstrumentInfo(string symbol, string exchange, int intervalHours, decimal? cap)
+    {
+        // 只接受交易所真实存在的结算间隔（1/2/4/8 小时），其它值一律忽略，防止断线/异常推导污染显示
+        if (intervalHours is not (1 or 2 or 4 or 8)) return;
+        var slot = Slots.FirstOrDefault(s => s.Symbol == symbol);
+        if (slot == null) return;
+
+        switch (exchange)
+        {
+            case "币安":
+                if (slot.BinanceInterval != intervalHours)
+                {
+                    if (slot.BinanceIntervalInit && slot.BinanceCycleChangeNotify) TryNotifySettlementCycleChange(symbol, exchange, slot.BinanceInterval, intervalHours);
+                    slot.BinanceInterval = intervalHours;
+                }
+                slot.BinanceIntervalInit = true;
+                if (cap.HasValue && slot.BinanceCap != cap) slot.BinanceCap = cap.Value;
+                break;
+            case "BIT":
+                if (slot.BybitInterval != intervalHours)
+                {
+                    if (slot.BybitIntervalInit && slot.BybitCycleChangeNotify) TryNotifySettlementCycleChange(symbol, exchange, slot.BybitInterval, intervalHours);
+                    slot.BybitInterval = intervalHours;
+                }
+                slot.BybitIntervalInit = true;
+                if (cap.HasValue && slot.BybitCap != cap) slot.BybitCap = cap.Value;
+                break;
+            case "OK":
+                if (slot.OkxInterval != intervalHours)
+                {
+                    if (slot.OkxIntervalInit && slot.OkxCycleChangeNotify) TryNotifySettlementCycleChange(symbol, exchange, slot.OkxInterval, intervalHours);
+                    slot.OkxInterval = intervalHours;
+                }
+                slot.OkxIntervalInit = true;
+                if (cap.HasValue && slot.OkxCap != cap) slot.OkxCap = cap.Value;
+                break;
+            case "KU":
+                if (slot.KucoinInterval != intervalHours)
+                {
+                    if (slot.KucoinIntervalInit && slot.KucoinCycleChangeNotify) TryNotifySettlementCycleChange(symbol, exchange, slot.KucoinInterval, intervalHours);
+                    slot.KucoinInterval = intervalHours;
+                }
+                slot.KucoinIntervalInit = true;
+                if (cap.HasValue && slot.KucoinCap != cap) slot.KucoinCap = cap.Value;
+                break;
+        }
+}
+
+    // 结算周期变化飞书提醒：该币该所已勾选且飞书配置满足才推送（加入坑位确认后的周期为基准，之后变化才提醒）
+    private void TryNotifySettlementCycleChange(string symbol, string exchange, int oldInterval, int newInterval)
+    {
+        if (!_config.FeishuReminderEnabled || string.IsNullOrWhiteSpace(_config.FeishuWebhook)) return;
+        var text = $"【结算周期变动】{symbol} {exchange} {oldInterval}h → {newInterval}h";
+        FeishuService.Push(_config.FeishuWebhook, _config.FeishuWebhookSecret, text, _config.FeishuReminderInterval);
     }
 
     private void UpdateSlotPrice(string symbol, string exchange, decimal mark, decimal index)
     {
-        System.Windows.Application.Current?.Dispatcher.Invoke(() =>
-        {
-            var slot = Slots.FirstOrDefault(s => s.Symbol == symbol);
-            if (slot == null) return;
-            slot.UpdateMarkIndex(exchange, mark, index);
-            // 溢价（点差）阈值检查：按界面显示值比较（显示值 = -实际溢价，用户看到什么就按什么设阈值）
-            var premium = exchange switch
-            {
-                "币安" => slot.BinancePremium,
-                "BIT" => slot.BybitPremium,
-                "OK" => slot.OkxPremium,
-                "KU" => slot.KucoinPremium,
-                _ => (decimal?)null
-            };
-            if (premium.HasValue)
-            {
-                var alertMsg = _alertEngine.CheckPremiumAndAlert(symbol, exchange, -premium.Value, slot, _config.FeishuReminderInterval);
-                if (alertMsg != null) OnLog?.Invoke(alertMsg);
-            }
-        });
+        lock (_uiLock)
+            _pendingPrices[$"{symbol}|{exchange}"] = (mark, index);
+        ScheduleUiFlush();
     }
 
     public void RemoveSymbol(string symbol)
@@ -332,11 +369,35 @@ public class ExchangeManager : IDisposable
         if (slot == null) return;
         slot.Clear();
         Slots.Remove(slot);
+        _sharedPoller.RemoveSymbol(symbol);
         if (_connections.TryGetValue(symbol, out var conn))
         {
             conn.Dispose();
             _connections.Remove(symbol);
         }
+        // 清理该币尚未刷新的挂起数据，避免重新添加时被旧数据污染
+        lock (_uiLock)
+        {
+            var prefix = symbol + "|";
+            foreach (var k in _pendingRates.Keys.Where(k => k.StartsWith(prefix)).ToList()) _pendingRates.Remove(k);
+            foreach (var k in _pendingPrices.Keys.Where(k => k.StartsWith(prefix)).ToList()) _pendingPrices.Remove(k);
+            foreach (var k in _pendingInstruments.Keys.Where(k => k.StartsWith(prefix)).ToList()) _pendingInstruments.Remove(k);
+        }
+    }
+
+    /// <summary>互换两个坑位的位置（数据跟随坑位对象走，连接不断）</summary>
+    public void SwapSlots(string symbolA, string symbolB)
+    {
+        if (string.IsNullOrEmpty(symbolA) || string.IsNullOrEmpty(symbolB) || symbolA == symbolB) return;
+        var i = -1;
+        var j = -1;
+        for (var k = 0; k < Slots.Count; k++)
+        {
+            if (Slots[k].Symbol == symbolA) i = k;
+            if (Slots[k].Symbol == symbolB) j = k;
+        }
+        if (i < 0 || j < 0) return;
+        (Slots[i], Slots[j]) = (Slots[j], Slots[i]);
     }
 
     public void UpdateMaxRows(int maxRows)
@@ -349,11 +410,120 @@ public class ExchangeManager : IDisposable
     private void HandleRate(string symbol, string exchange, decimal rate, decimal? next, DateTime? dataTime = null)
     {
         var capturedTime = dataTime ?? DateTime.Now;
-        System.Windows.Application.Current?.Dispatcher.Invoke(() =>
+        lock (_uiLock)
+            _pendingRates[$"{symbol}|{exchange}"] = (rate, next, capturedTime);
+        ScheduleUiFlush();
+    }
+
+    private void ScheduleUiFlush()
+    {
+        lock (_uiLock)
         {
-            var slot = Slots.FirstOrDefault(s => s.Symbol == symbol);
-            slot?.UpdateRate(exchange, rate, next, capturedTime);
-            _alertEngine.CheckAndAlert(symbol, exchange, rate, slot);
+            if (_uiFlushQueued) return;
+            _uiFlushQueued = true;
+        }
+        var app = System.Windows.Application.Current;
+        if (app == null)
+        {
+            lock (_uiLock) _uiFlushQueued = false;
+            return;
+        }
+        app.Dispatcher.BeginInvoke(FlushUi);
+    }
+
+    private void FlushUi()
+    {
+        Dictionary<string, (decimal Rate, decimal? Next, DateTime Time)>? rates;
+        Dictionary<string, (decimal Mark, decimal Index)>? prices;
+        Dictionary<string, (int IntervalHours, decimal? Cap)>? instruments;
+        lock (_uiLock)
+        {
+            _uiFlushQueued = false;
+            rates = _pendingRates.Count > 0 ? new Dictionary<string, (decimal Rate, decimal? Next, DateTime Time)>(_pendingRates) : null;
+            prices = _pendingPrices.Count > 0 ? new Dictionary<string, (decimal Mark, decimal Index)>(_pendingPrices) : null;
+            instruments = _pendingInstruments.Count > 0 ? new Dictionary<string, (int IntervalHours, decimal? Cap)>(_pendingInstruments) : null;
+            _pendingRates.Clear();
+            _pendingPrices.Clear();
+            _pendingInstruments.Clear();
+        }
+
+        // 费率更新 + 告警检查
+        if (rates != null)
+        {
+            foreach (var kv in rates)
+            {
+                var sep = kv.Key.IndexOf('|');
+                var symbol = kv.Key.Substring(0, sep);
+                var exchange = kv.Key.Substring(sep + 1);
+                var slot = Slots.FirstOrDefault(s => s.Symbol == symbol);
+                slot?.UpdateRate(exchange, kv.Value.Rate, kv.Value.Next, kv.Value.Time);
+                _alertEngine.CheckAndAlert(symbol, exchange, kv.Value.Rate, slot);
+            }
+        }
+
+        // 标记价/指数价 → 溢价显示 + 溢价阈值检查
+        if (prices != null)
+        {
+            foreach (var kv in prices)
+            {
+                var sep = kv.Key.IndexOf('|');
+                var symbol = kv.Key.Substring(0, sep);
+                var exchange = kv.Key.Substring(sep + 1);
+                var slot = Slots.FirstOrDefault(s => s.Symbol == symbol);
+                if (slot == null) continue;
+                slot.UpdateMarkIndex(exchange, kv.Value.Mark, kv.Value.Index);
+                // 溢价（点差）阈值检查：按界面显示值比较（显示值 = -实际溢价，用户看到什么就按什么设阈值）
+                var premium = exchange switch
+                {
+                    "币安" => slot.BinancePremium,
+                    "BIT" => slot.BybitPremium,
+                    "OK" => slot.OkxPremium,
+                    "KU" => slot.KucoinPremium,
+                    _ => (decimal?)null
+                };
+                if (premium.HasValue)
+                {
+                    var alertMsg = _alertEngine.CheckPremiumAndAlert(symbol, exchange, -premium.Value, slot, _config.FeishuReminderInterval);
+                    if (alertMsg != null) OnLog?.Invoke(alertMsg);
+                }
+            }
+        }
+
+        // 结算周期/上限更新
+        if (instruments != null)
+        {
+            foreach (var kv in instruments)
+            {
+                var sep = kv.Key.IndexOf('|');
+                var symbol = kv.Key.Substring(0, sep);
+                var exchange = kv.Key.Substring(sep + 1);
+                ApplySlotInstrumentInfo(symbol, exchange, kv.Value.IntervalHours, kv.Value.Cap);
+            }
+        }
+    }
+
+        
+    private void ShowRateLimitNotice(string exchange, bool limited)
+    {
+        var app = System.Windows.Application.Current;
+        if (app == null) return;
+        app.Dispatcher.BeginInvoke(() =>
+        {
+            var msg = limited
+                ? $"[{exchange}] 限流提醒：HTTP 429 请求过频，已自动降速恢复中"
+                : $"[{exchange}] 限流已解除，恢复正常轮询";
+            OnLog?.Invoke(msg);
+            // 顶替旧弹窗：先关闭上一个限流/恢复窗口，再弹新的，避免堆叠
+            if (_rateLimitWindow != null)
+            {
+                try { _rateLimitWindow.Close(); } catch { }
+                _rateLimitWindow = null;
+            }
+            var win = new Views.RateLimitWindow(exchange, limited);
+            _rateLimitWindow = win;
+            win.Owner = app.MainWindow;
+            win.Closed += (_, _) => _rateLimitWindow = null;
+            win.ShowDialog();
         });
     }
 
@@ -361,6 +531,7 @@ public class ExchangeManager : IDisposable
     {
         _healthTimer.Stop();
         _healthTimer.Dispose();
+        _sharedPoller.Dispose();
         foreach (var (_, conn) in _connections) conn.Dispose();
     }
 
@@ -369,11 +540,11 @@ public class ExchangeManager : IDisposable
         public BinanceWs? Binance;
         public BybitWs? Bybit;
         public OkxWs? Okx;
-        public KucoinWs? Kucoin;
+            
         public void Dispose()
         {
             Binance?.Dispose(); Bybit?.Dispose();
-            Okx?.Dispose(); Kucoin?.Dispose();
+            Okx?.Dispose();
         }
     }
 }

@@ -12,6 +12,10 @@ public static class CoinGeckoService
         DefaultRequestHeaders = { { "User-Agent", "FundingRateMonitor/1.0" } }
     };
 
+    // 流通量缓存：币种详情市值用（240 分钟过期，避免频繁打免费接口）
+
+    // CoinMarketCap 流通量缓存（币安口径市值用，240 分钟过期）
+
     private static readonly Dictionary<string, string> _chainMap = new()
     {
         {"ethereum",             "https://etherscan.io/token/{0}#balances"},

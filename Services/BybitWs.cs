@@ -45,6 +45,35 @@ public class BybitWs : ExchangeWsBase
         _priceCts = new CancellationTokenSource();
         _ = ConnectAsync(symbol);
         _ = PollPriceAsync(symbol, _priceCts.Token);
+        _ = ConfirmIntervalAsync(symbol); // 连接后立即确认初始周期，之后变化才推送提醒
+    }
+
+    /// <summary>连接后立即查询一次官方结算周期并确认（加入坑位的初始值不算变动）</summary>
+    private async Task ConfirmIntervalAsync(string symbol)
+    {
+        try
+        {
+            var pair = symbol.ToUpperInvariant() + "USDT";
+            var url = "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=" + pair;
+            var resp = await _bybitHttp.GetStringAsync(url);
+            using var doc = JsonDocument.Parse(resp);
+            if (!doc.RootElement.TryGetProperty("result", out var result) ||
+                !result.TryGetProperty("list", out var list) || list.GetArrayLength() == 0) return;
+            var info = list[0];
+            if (!info.TryGetProperty("fundingInterval", out var fi)) return;
+            var intervalHours = fi.GetInt32() / 60;
+            if (intervalHours is not (1 or 2 or 4 or 8)) return;
+            decimal? cap = null;
+            if (info.TryGetProperty("upperFundingRate", out var ufr))
+            {
+                var capStr = ufr.ValueKind == JsonValueKind.Number ? ufr.GetRawText() : ufr.GetString();
+                if (decimal.TryParse(capStr, out var val)) cap = Math.Round(val * 100, 2);
+            }
+            _lastInstrumentIntervalHours = intervalHours;
+            CurrentIntervalHours = intervalHours;
+            OnInstrumentInfoUpdated?.Invoke("BIT", intervalHours, cap);
+        }
+        catch { }
     }
 
     protected override async Task SubscribeAsync(string symbol)

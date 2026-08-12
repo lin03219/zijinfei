@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -14,16 +14,14 @@ public class OkxWs : ExchangeWsBase
     private long _lastFundingTime;
     private int _lastIntervalHours;
     private readonly SettlementPollConfig? _settleConfig;
-    private bool _wasInSettleWindow;
     private int _settleCollectedHour = -1;
+    // 连接复用：避免高频请求导致本地临时端口耗尽；溢价数据改由 SharedExchangePoller 合并轮询
     private static readonly HttpClient _okxHttp = new(new SocketsHttpHandler
     {
         MaxConnectionsPerServer = 20,
-        PooledConnectionLifetime = TimeSpan.Zero
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     })
     { Timeout = TimeSpan.FromSeconds(10) };
-    private CancellationTokenSource? _priceCts;
-    private bool _premiumLogged;
 
     /// <summary>当前币种已知的结算间隔（由 ExchangeManager 设置，用于智能窗口判断）</summary>
     public int CurrentIntervalHours { get; set; } = 8;
@@ -47,10 +45,42 @@ public class OkxWs : ExchangeWsBase
         _currentSymbol = symbol;
         _lastFundingTime = 0;
         _lastIntervalHours = CurrentIntervalHours;
-        _priceCts?.Cancel();
-        _priceCts = new CancellationTokenSource();
         _ = ConnectAsync(symbol);
-        _ = PollPriceAsync(symbol, _priceCts.Token);
+        _ = ConfirmIntervalAsync(symbol); // 连接后立即确认初始周期，之后变化才推送提醒
+    }
+
+    /// <summary>连接后立即查询一次官方结算周期并确认（加入坑位的初始值不算变动）</summary>
+    private async Task ConfirmIntervalAsync(string symbol)
+    {
+        try
+        {
+            var swapId = symbol.ToUpperInvariant() + "-USDT-SWAP";
+            var url = "https://www.okx.com/api/v5/public/funding-rate?instId=" + swapId;
+            var resp = await _okxHttp.GetStringAsync(url);
+            using var doc = JsonDocument.Parse(resp);
+            var data = doc.RootElement.GetProperty("data");
+            if (data.GetArrayLength() == 0) return;
+            var d = data[0];
+            if (!d.TryGetProperty("fundingTime", out var ft) ||
+                !d.TryGetProperty("nextFundingTime", out var nft)) return;
+            var ftStr = ft.GetString();
+            var nftStr = nft.GetString();
+            if (ftStr == null || nftStr == null ||
+                !long.TryParse(ftStr, out var ftMs) || !long.TryParse(nftStr, out var nftMs)) return;
+            var intervalHours = (int)Math.Abs((nftMs - ftMs) / 3600000);
+            if (intervalHours is not (1 or 2 or 4 or 8)) return;
+            decimal? cap = null;
+            if (d.TryGetProperty("maxFundingRate", out var mc))
+            {
+                var capStr = mc.GetString();
+                if (decimal.TryParse(capStr, out var val)) cap = Math.Round(val * 100, 2);
+            }
+            _lastFundingTime = ftMs;
+            _lastIntervalHours = intervalHours;
+            CurrentIntervalHours = intervalHours;
+            OnInstrumentInfoUpdated?.Invoke("OK", intervalHours, cap);
+        }
+        catch { }
     }
 
     protected override async Task SubscribeAsync(string symbol)
@@ -86,73 +116,6 @@ public class OkxWs : ExchangeWsBase
         catch (Exception ex) { RaiseLog($"[OK] 解析异常: {ex.Message} | 原始: {message.Substring(0, Math.Min(200, message.Length))}"); }
     }
 
-    private async Task PollPriceAsync(string symbol, CancellationToken ct)
-    {
-        var swapId = symbol.ToUpperInvariant() + "-USDT-SWAP";
-        var spotId = symbol.ToUpperInvariant() + "-USDT";
-        var markUrl = "https://www.okx.com/api/v5/public/mark-price?instId=" + swapId;
-        var indexUrl = "https://www.okx.com/api/v5/market/index-tickers?instId=" + spotId;
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                decimal? mark = null, index = null;
-
-                var mkResp = await _okxHttp.GetStringAsync(markUrl, ct);
-                using var mkDoc = JsonDocument.Parse(mkResp);
-                var mkData = mkDoc.RootElement.GetProperty("data")[0];
-                if (mkData.TryGetProperty("markPx", out var mp))
-                {
-                    var ms = mp.GetString();
-                    if (ms != null && decimal.TryParse(ms, out var mv)) mark = mv;
-                }
-
-                var idxResp = await _okxHttp.GetStringAsync(indexUrl, ct);
-                using var idxDoc = JsonDocument.Parse(idxResp);
-                var idxData = idxDoc.RootElement.GetProperty("data")[0];
-                if (idxData.TryGetProperty("idxPx", out var ip))
-                {
-                    var istr = ip.GetString();
-                    if (istr != null && decimal.TryParse(istr, out var iv)) index = iv;
-                }
-
-                if (mark.HasValue && index.HasValue)
-                {
-                    if (!_premiumLogged) { RaiseLog("[OK溢价] 首次收到 mark=" + mark.Value + " index=" + index.Value); _premiumLogged = true; }
-                    OnPriceUpdated?.Invoke("OK", mark.Value, index.Value);
-                }
-
-                // 按配置轮询资金费结算周期
-                if (_settleConfig?.Enabled == true)
-                {
-                    var inWindow = IsInSettleWindow();
-                    if (inWindow && !_wasInSettleWindow) RaiseLog("[OK] 结算周期采集开始");
-                    else if (!inWindow && _wasInSettleWindow) RaiseLog("[OK] 结算周期采集结束");
-                    _wasInSettleWindow = inWindow;
-                    if (inWindow)
-                    {
-                        try
-                        {
-                            var frUrl = "https://www.okx.com/api/v5/public/funding-rate?instId=" + swapId;
-                            var frResp = await _okxHttp.GetStringAsync(frUrl, ct);
-                            using var frDoc = JsonDocument.Parse(frResp);
-                            var frData = frDoc.RootElement.GetProperty("data");
-                            if (frData.GetArrayLength() > 0)
-                            {
-                                ExtractInstrumentInfo(frData[0]);
-                            }
-                        }
-                        catch { }
-                    }
-                }
-
-                await Task.Delay(1000, ct);
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception ex) { RaiseLog("[OK溢价] 异常: " + ex.GetType().Name + " — " + ex.Message); try { await Task.Delay(3000, ct); } catch { return; } }
-        }
-    }
-
     private void ExtractInstrumentInfo(JsonElement d)
     {
         if (d.TryGetProperty("fundingTime", out var ft) &&
@@ -184,20 +147,5 @@ public class OkxWs : ExchangeWsBase
                 _lastFundingTime = ftMs;
             }
         }
-    }
-
-    private bool IsInSettleWindow()
-    {
-        if (_settleConfig == null) return false;
-        if (!_settleConfig.StartMinute.HasValue || !_settleConfig.EndMinute.HasValue) return true;
-        var now = DateTime.Now;
-        var startTotal = _settleConfig.StartMinute.Value * 60 + (_settleConfig.StartSecond ?? 0);
-        var endTotal = _settleConfig.EndMinute.Value * 60 + (_settleConfig.EndSecond ?? 0);
-        var nowTotal = now.Minute * 60 + now.Second;
-        // 智能窗口：只在币种结算整点的窗口内检查
-        if (CurrentIntervalHours > 0 && now.Hour % CurrentIntervalHours != 0)
-            return false;
-        if (_settleCollectedHour == DateTime.Now.Hour) return false;
-        return nowTotal >= startTotal && nowTotal <= endTotal;
     }
 }

@@ -46,6 +46,29 @@ public partial class CoinSlot : ObservableObject
     private int _kucoinInterval = 8;
     [ObservableProperty] private int _kucoinDirection;
     [ObservableProperty] private bool _showDiff;
+    // 坑位互换选中标记（长按标题栏进入交换模式后高亮）
+    [ObservableProperty] private bool _isSwapSource;
+    [ObservableProperty] private bool _isSwapTarget;
+
+    // 结算周期是否已确认（加入坑位后的首次确认只同步显示，之后变化才推送飞书提醒）
+    public bool BinanceIntervalInit { get; set; }
+    public bool BybitIntervalInit { get; set; }
+    public bool OkxIntervalInit { get; set; }
+    public bool KucoinIntervalInit { get; set; }
+
+    // 结算周期变动飞书提醒开关（双击交易所表头进入该币该所配置，勾选后该币该所周期变化才推飞书，表头变红）
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BinanceAlertActive))]
+    private bool _binanceCycleChangeNotify;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BybitAlertActive))]
+    private bool _bybitCycleChangeNotify;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OkxAlertActive))]
+    private bool _okxCycleChangeNotify;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KucoinAlertActive))]
+    private bool _kucoinCycleChangeNotify;
 
     // 标记价格 / 指数价格（溢价 = (标记-指数)/指数×100）
     private decimal? _binanceMark, _binanceIndex;
@@ -80,10 +103,10 @@ public partial class CoinSlot : ObservableObject
     private decimal _kucoinAlertThreshold = 0m;
 
     // 声音或阈值任一开启即视为告警启用（主窗口表头变红）
-    public bool BinanceAlertActive => BinanceAlertSound || BinanceAlertThreshold > 0;
-    public bool BybitAlertActive => BybitAlertSound || BybitAlertThreshold > 0;
-    public bool OkxAlertActive => OkxAlertSound || OkxAlertThreshold > 0;
-    public bool KucoinAlertActive => KucoinAlertSound || KucoinAlertThreshold > 0;
+    public bool BinanceAlertActive => BinanceAlertSound || BinanceAlertThreshold > 0 || BinanceCycleChangeNotify;
+    public bool BybitAlertActive => BybitAlertSound || BybitAlertThreshold > 0 || BybitCycleChangeNotify;
+    public bool OkxAlertActive => OkxAlertSound || OkxAlertThreshold > 0 || OkxCycleChangeNotify;
+    public bool KucoinAlertActive => KucoinAlertSound || KucoinAlertThreshold > 0 || KucoinCycleChangeNotify;
     // 溢价（点差）预警阈值：null=不启用，与界面显示值（-实际溢价）比较，所见即所得
     [ObservableProperty] private decimal? _binancePremiumGe;
     [ObservableProperty] private decimal? _binancePremiumLe;
@@ -191,8 +214,6 @@ public partial class CoinSlot : ObservableObject
             SetRowRate(row, exchange, rate, 0);
             row.ReceivedAt = now;
             RecalcDiff(row, exchange);
-            RateRows.RemoveAt(0);
-            RateRows.Insert(0, row);
         }
         else
         {

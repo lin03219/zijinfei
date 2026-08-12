@@ -32,21 +32,25 @@ public partial class CoinAlertWindow : Window
                 SoundCheck.IsChecked = slot.BinanceAlertSound;
                 ThreshCheck.IsChecked = slot.BinanceAlertThreshold > 0;
                 ThreshBox.Text = slot.BinanceAlertThreshold.ToString("0.0000");
+                CycleCheck.IsChecked = slot.BinanceCycleChangeNotify;
                 break;
             case 1:
                 SoundCheck.IsChecked = slot.BybitAlertSound;
                 ThreshCheck.IsChecked = slot.BybitAlertThreshold > 0;
                 ThreshBox.Text = slot.BybitAlertThreshold.ToString("0.0000");
+                CycleCheck.IsChecked = slot.BybitCycleChangeNotify;
                 break;
             case 2:
                 SoundCheck.IsChecked = slot.OkxAlertSound;
                 ThreshCheck.IsChecked = slot.OkxAlertThreshold > 0;
                 ThreshBox.Text = slot.OkxAlertThreshold.ToString("0.0000");
+                CycleCheck.IsChecked = slot.OkxCycleChangeNotify;
                 break;
             case 3:
                 SoundCheck.IsChecked = slot.KucoinAlertSound;
                 ThreshCheck.IsChecked = slot.KucoinAlertThreshold > 0;
                 ThreshBox.Text = slot.KucoinAlertThreshold.ToString("0.0000");
+                CycleCheck.IsChecked = slot.KucoinCycleChangeNotify;
                 break;
         }
 
@@ -57,6 +61,7 @@ public partial class CoinAlertWindow : Window
     {
         var sound = SoundCheck.IsChecked == true;
         var threshEnabled = ThreshCheck.IsChecked == true;
+        var cycle = CycleCheck.IsChecked == true;
         decimal thresh = 0;
         decimal.TryParse(ThreshBox.Text, out thresh);
 
@@ -65,18 +70,22 @@ public partial class CoinAlertWindow : Window
             case 0:
                 _slot.BinanceAlertSound = sound;
                 _slot.BinanceAlertThreshold = threshEnabled ? thresh : 0;
+                _slot.BinanceCycleChangeNotify = cycle;
                 break;
             case 1:
                 _slot.BybitAlertSound = sound;
                 _slot.BybitAlertThreshold = threshEnabled ? thresh : 0;
+                _slot.BybitCycleChangeNotify = cycle;
                 break;
             case 2:
                 _slot.OkxAlertSound = sound;
                 _slot.OkxAlertThreshold = threshEnabled ? thresh : 0;
+                _slot.OkxCycleChangeNotify = cycle;
                 break;
             case 3:
                 _slot.KucoinAlertSound = sound;
                 _slot.KucoinAlertThreshold = threshEnabled ? thresh : 0;
+                _slot.KucoinCycleChangeNotify = cycle;
                 break;
         }
 
@@ -89,5 +98,6 @@ public partial class CoinAlertWindow : Window
         SoundCheck.IsChecked = false;
         ThreshCheck.IsChecked = true;
         ThreshBox.Text = "0.0001";
+        CycleCheck.IsChecked = false;
     }
 }

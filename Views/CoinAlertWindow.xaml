@@ -1,13 +1,14 @@
 <Window x:Class="FundingRateMonitor.Views.CoinAlertWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="告警设置" Height="192" Width="300"
+        Title="告警设置" Height="218" Width="300"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize"
         WindowStyle="ToolWindow"
         Background="#F0F0F0" Foreground="#1A1A1A">
     <Grid Margin="15">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -29,7 +30,13 @@
             <TextBlock Text="(0=不限制)" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="#888888"/>
         </StackPanel>
 
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,8,0,0">
+        <CheckBox x:Name="CycleCheck" Grid.Row="3" Content="结算周期变动飞书提醒" Margin="0,5" VerticalAlignment="Center">
+            <CheckBox.ToolTip>
+                <ToolTip Content="该币该交易所结算周期发生变化时（如 8h→1h）推送飞书提醒；加入坑位时的初始周期不算变动"/>
+            </CheckBox.ToolTip>
+        </CheckBox>
+
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,8,0,0">
             <Button Content="默认" FontSize="11" Padding="6,3" Margin="0,0,6,0" Click="Reset_Click"/>
             <Button Content="保存" FontSize="11" Padding="6,3" IsDefault="True" Click="Close_Click"
                     Background="#1E90FF" Foreground="#FFFFFF"/>
