@@ -1,0 +1,7 @@
+{
+  "_说明": "交易所符号 -> CoinGecko coin id。仅在自动匹配选错时才需要写，正常情况留空即可。",
+  "_何时需要": "CoinGecko 上有多个币共用同一符号时（例：ONE 同时是 ONEchain 和 Harmony），程序会按交易所的交易符号自动消歧；若仍选错，在这里强制指定。",
+  "_写法": "\"<交易所符号>\": \"<CoinGecko coin id>\"",
+  "_例子": "\"ONE\": \"harmony\"",
+  "_怎么找 coin id": "打开 coingecko.com 搜索该币，地址栏 /coins/xxx 里的 xxx 就是。"
+}

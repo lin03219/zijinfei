@@ -458,6 +458,48 @@
                     </StackPanel>
 
                 </GroupBox>
+
+                <GroupBox Header="链上监控" Foreground="#1E90FF" BorderBrush="#C0C0C0" Padding="6" Margin="0,6,0,0">
+                    <GroupBox.ToolTip>
+                        <ToolTip Content="地址表随程序发布，免密钥、离线可用。热钱包/归集代表交易所自身动作，计入主指标；每用户充值地址（散户）与做市商动作都单列统计，不冲淡净额。"/>
+                    </GroupBox.ToolTip>
+                    <StackPanel>
+                        <Grid Margin="0,1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="62"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="22"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Etherscan" Grid.Column="0" VerticalAlignment="Center" FontSize="10" Foreground="#888"/>
+                            <Grid Grid.Column="1">
+                                <PasswordBox x:Name="EtherscanKeyPwd" PasswordChanged="ApiPwd_Changed" Tag="EtherscanKey" FontSize="10"/>
+                                <TextBox x:Name="EtherscanKeyTxt" Text="{Binding EtherscanApiKey, UpdateSourceTrigger=PropertyChanged}" Visibility="Collapsed" FontSize="10"/>
+                            </Grid>
+                            <Button Grid.Column="2" Content="👁" Width="20" Height="20" FontSize="9" Padding="0" Click="ToggleEye_Click" Tag="EtherscanKey" Style="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"/>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBlock Text="大额阈值" VerticalAlignment="Center" Width="62" FontSize="10" Foreground="#888"/>
+                            <TextBox Text="{Binding ChainThresholdUsd, UpdateSourceTrigger=PropertyChanged}" Width="72" Height="26" TextAlignment="Center"/>
+                            <TextBlock Text="USD" VerticalAlignment="Center" Margin="4,0,0,0" FontSize="10" Foreground="#888888"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <Button Content="更新地址表" Width="78" Height="24" FontSize="10" Click="RefreshLabels_Click"/>
+                            <TextBlock x:Name="LabelHint" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="10"
+                                       Foreground="#888888" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,5,0,1">
+                            <CheckBox Content="净额只算热钱包/归集" IsChecked="{Binding ChainHotOnly}" FontSize="10" VerticalAlignment="Center"/>
+                            <TextBlock Text="散户充值恒定显示并单列" FontSize="9" Foreground="#AAAAAA"
+                                       Margin="10,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="阈值参考：大盘币 $100K~$500K，中小市值币 $10K~$50K" FontSize="9" Foreground="#AAA" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,3,0,1">
+                            <TextBlock Text="回溯" VerticalAlignment="Center" Width="62" FontSize="10" Foreground="#888"/>
+                            <TextBox Text="{Binding ChainBackfillHours, UpdateSourceTrigger=PropertyChanged}" Width="45" Height="24" FontSize="10" TextAlignment="Center"/>
+                            <TextBlock Text="小时（0=不回溯；攒够 200 条即停）" VerticalAlignment="Center" Margin="4,0,0,0" FontSize="9" Foreground="#AAAAAA"/>
+                        </StackPanel>
+                    </StackPanel>
+                </GroupBox>
             </StackPanel>
         </Grid>
 

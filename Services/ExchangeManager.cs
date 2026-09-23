@@ -38,8 +38,12 @@ public class ExchangeManager : IDisposable
 
     private Views.RateLimitWindow? _rateLimitWindow;
     private readonly BinanceFundingInfoHub _fundingHub;
+    private readonly ChainMonitorService? _chainMonitor;
     public ObservableCollection<CoinSlot> Slots { get; } = new();
     public event Action<string>? OnLog;
+
+    /// <summary>链上监控服务；配置里关闭时为 null</summary>
+    public ChainMonitorService? ChainMonitor => _chainMonitor;
 
     public int BinanceReqPerMin => _connections.Values
         .Select(c => c.Binance?.RequestsPerMinute ?? 0).DefaultIfEmpty(0).Max();
@@ -74,6 +78,85 @@ public class ExchangeManager : IDisposable
         _sharedPoller.OnRateLimited += ShowRateLimitNotice;
         _sharedPoller.OnLog += m => OnLog?.Invoke(m);
 
+        // 链上大额转账监控：跟随坑位币种自动开始，不需要手工维护任何地址
+        if (config.ChainMonitorEnabled)
+        {
+            _chainMonitor = new ChainMonitorService(config, _proxy);
+            _chainMonitor.BigThresholdUsd = config.ChainBigThresholdUsd;
+            _chainMonitor.OnLog += m => OnLog?.Invoke(m);
+            _chainMonitor.OnTransfer += e =>
+            {
+                // 事件来自 WebSocket 后台线程，回到 UI 线程再写界面绑定属性
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        var slot = Slots.FirstOrDefault(s => s.Symbol == e.Symbol);
+                        slot?.ApplyChainEvent(e, config.ChainBigThresholdUsd);
+                    }
+                    catch { }
+                }));
+            };
+            _chainMonitor.Start();
+            _chainMonitor.OnSymbolReady += (sym, count) =>
+            {
+                // 解析完成：点亮信号栏并清掉"解析中"提示
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        var slot = Slots.FirstOrDefault(s => s.Symbol == sym);
+                        if (slot != null) { slot.ChainMonitoring = true; slot.ChainNote = ""; }
+                    }
+                    catch { }
+                }));
+            };
+            // 无法监控（原生币 / CoinGecko 未收录）：信号栏显示原因，而不是整条留白
+            _chainMonitor.OnSymbolSkipped += (sym, reason) =>
+            {
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        var slot = Slots.FirstOrDefault(s => s.Symbol == sym);
+                        if (slot != null) { slot.ChainMonitoring = true; slot.ChainNote = reason; }
+                    }
+                    catch { }
+                }));
+            };
+            // 原始笔数（含未达阈值的）：让你能分辨"这币真的没动静"和"程序没抓到"
+            _chainMonitor.OnRawCountChanged += (sym, total) =>
+            {
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        var slot = Slots.FirstOrDefault(s => s.Symbol == sym);
+                        if (slot != null) slot.ChainRawCount = total;
+                    }
+                    catch { }
+                }));
+            };
+            // 每日 00:00 归零：坑位上的链上计数一起清掉，否则数字会一直累加成"历史累计"
+            _chainMonitor.OnDailyReset += () =>
+            {
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        foreach (var slot in Slots)
+                        {
+                            slot.ChainNetFlow = 0;
+                            slot.ChainDepositFlow = 0;
+                            slot.ChainBigCount = 0;
+                            slot.ChainRawCount = 0;
+                            slot.ChainEventCount = 0;
+                        }
+                    }
+                    catch { }
+                }));
+            };
+        }
     }
 
     public void AddSymbol(string symbol)
@@ -88,6 +171,16 @@ public class ExchangeManager : IDisposable
 
         OnLog?.Invoke("检查 " + symbol + " 支持交易所...");
         _ = InitSymbolAsync(symbol, slot);
+
+        // 同步纳入链上监控：解析该币在各链的合约地址并订阅大额转账。
+        // 立刻点亮信号栏并显示"解析中…"—— 解析要走 CoinGecko（限流时实测最慢一分多钟），
+        // 这期间界面完全空白的话，用户只会以为"加了没反应"。
+        if (_chainMonitor != null)
+        {
+            slot.ChainMonitoring = true;
+            slot.ChainNote = "正在解析链上合约…";
+            _ = _chainMonitor.AddSymbolAsync(symbol);
+        }
     }
 
     /// <summary>实时更新记录上限：立即对所有坑位生效（含裁剪），后续新增坑位也按新上限</summary>
@@ -378,6 +471,7 @@ public class ExchangeManager : IDisposable
         Slots.Remove(slot);
         _sharedPoller.RemoveSymbol(symbol);
         _fundingHub.RemoveSymbol(symbol);
+        _chainMonitor?.RemoveSymbol(symbol);
         if (_connections.TryGetValue(symbol, out var conn))
         {
             conn.Dispose();
@@ -541,6 +635,7 @@ public class ExchangeManager : IDisposable
         _healthTimer.Dispose();
         _sharedPoller.Dispose();
         _fundingHub.Dispose();
+        _chainMonitor?.Dispose();
         foreach (var (_, conn) in _connections) conn.Dispose();
     }
 

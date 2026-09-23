@@ -133,6 +133,86 @@ public partial class CoinSlot : ObservableObject
     public decimal? OkxPremiumDisplay => OkxPremium.HasValue ? -OkxPremium : null;
     public decimal? KucoinPremiumDisplay => KucoinPremium.HasValue ? -KucoinPremium : null;
 
+    // ==================== 链上信号 ====================
+    // ChainMonitorService 在后台抓到的大额转账，经 Dispatcher 回到 UI 线程后写入这里，
+    // 供主界面卡片底部的信号栏绑定（正 = 净流入交易所 = 抛压）
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ChainFlowText))]
+    [NotifyPropertyChangedFor(nameof(ChainFlowColor))]
+    [NotifyPropertyChangedFor(nameof(ChainFlowTip))]
+    private decimal _chainNetFlow;
+    /// <summary>散户充值累计：单列，不参与净额（点击卡片可看）</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ChainFlowTip))]
+    private decimal _chainDepositFlow;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ChainBigText))]
+    private int _chainBigCount;
+    [ObservableProperty] private bool _chainMonitoring;
+    [ObservableProperty] private int _chainEventCount;
+    /// <summary>已收到的原始转账笔数（含未达大额阈值的）—— 用来区分"没数据"和"没抓到"</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ChainBigText))]
+    private int _chainRawCount;
+    /// <summary>无法监控的原因（如原生币无合约）；非空时信号栏直接显示该说明</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ChainBigText))]
+    private string _chainNote = "";
+
+    public string ChainFlowText
+    {
+        get
+        {
+            var v = Math.Abs(ChainNetFlow);
+            if (v < 1) return "—";
+            return (ChainNetFlow >= 0 ? "净流入交易所 " : "净流出交易所 ")
+                 + ChainSymbolState.FormatMoney(v);
+        }
+    }
+
+    public string ChainFlowColor => ChainNetFlow switch
+    {
+        > 1 => "#E24B4A",     // 流入交易所：红
+        < -1 => "#639922",    // 流出交易所：绿
+        _ => "#999999",
+    };
+
+    /// <summary>
+    /// 悬停说明口径。首页这张卡片只给一个数，所以口径取"含做市商"：
+    /// 热钱包进出 + 做市商与交易所之间的进出（做市商备货同样是卖压，漏掉会低估）。
+    /// 归集/跨所调拨属交易所内部搬动、散户充值单列，都不计入。
+    /// </summary>
+    public string ChainFlowTip
+        => ChainDepositFlow < 1
+           ? "净额 = 热钱包 + 做市商的进出（做市商把币打进交易所算流入）。归集/跨所调拨、散户充值不计入"
+           : $"净额 = 热钱包 + 做市商的进出。散户充值 {ChainSymbolState.FormatMoney(ChainDepositFlow)} 单列，未计入";
+
+    public string ChainBigText
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(ChainNote)) return ChainNote;
+            if (ChainBigCount > 0) return $"大额 {ChainBigCount} 笔 · 已收 {ChainRawCount} 笔";
+            if (ChainRawCount > 0) return $"暂无大额 · 已收 {ChainRawCount} 笔";
+            return "监控中，暂未收到转账";
+        }
+    }
+
+    /// <summary>累加一笔链上大额事件（必须在 UI 线程调用）</summary>
+    public void ApplyChainEvent(ChainTransferEvent e, decimal bigThresholdUsd)
+    {
+        ChainMonitoring = true;
+        ChainEventCount++;
+        // 首页只有一个数，口径取"含做市商"：热钱包进出 + 做市商与交易所之间的进出。
+        // （原来只算热钱包，会把"做市商把货打进交易所"这种备货动作漏掉，低估卖压。）
+        // 仍然不并入：散户充值（ETH 上两万多个每用户地址，纯噪音）与归集/跨所调拨（内部搬动）。
+        ChainNetFlow += e.NetContribution;
+        if (e.Category == TransferCategory.MarketMakerAction)
+            ChainNetFlow += e.Direction == TransferDirection.OutOfExchange ? -e.UsdValue : e.UsdValue;
+        if (e.Category == TransferCategory.Deposit) ChainDepositFlow += e.UsdValue;
+        if (e.UsdValue >= bigThresholdUsd) ChainBigCount++;
+    }
+
     private static decimal? CalcPremium(decimal? mark, decimal? index)
     {
         // mark/index 任一为 0 都视为无效行情（各取数处用 0 表示“尚未取到”），

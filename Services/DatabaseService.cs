@@ -66,6 +66,7 @@ public partial class DatabaseService
             // 迁移：旧库补充 OiLongShort 列
             try { conn.Execute("ALTER TABLE CoinDetailSnapshots ADD COLUMN OiLongShort TEXT"); } catch { }
             InitializeMonitorTables();
+            InitializeChainTables();       // 链上大额明细（ChainTransferEvents）
     }
 
     public async Task SaveSettlementRecordsAsync(List<SettlementRecord> records)

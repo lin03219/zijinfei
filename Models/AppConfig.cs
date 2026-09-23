@@ -145,6 +145,21 @@ public class AppConfig
 
     public AlertRuleConfig AlertRules { get; set; } = new();
 
+    // ==================== 链上监控 ====================
+    /// <summary>是否启用链上大额转账监控（跟随坑位币种自动开始，无需手工维护地址）</summary>
+    public bool ChainMonitorEnabled { get; set; } = true;
+    /// <summary>大额阈值（USD），低于该值的事件不进入流水</summary>
+    public decimal ChainBigThresholdUsd { get; set; } = 100000m;
+    /// <summary>主指标只统计热钱包/归集（排除交易所的每用户充值地址，即散户噪音）</summary>
+    public bool ChainHotOnly { get; set; } = true;
+    /// <summary>加入坑位时回溯最近多少小时的大额明细（0 = 不回溯）</summary>
+    public int ChainBackfillHours { get; set; } = 24;
+    /// <summary>回溯时每个币最多保留多少条（攒够就停，避免高频币把窗口淹没）</summary>
+    public int ChainBackfillMax { get; set; } = 200;
+    // 注：散户充值不设开关 —— 恒定进流水且单独一派（归集/净额都不含它）
+    /// <summary>Etherscan API Key（选填；用于将来的历史回溯，当前仅保存）</summary>
+    public string EtherscanApiKey { get; set; } = "";
+
     // 飞书提醒（告警触发时推送到飞书机器人）
     public bool FeishuReminderEnabled { get; set; } = false;
     public string FeishuWebhook { get; set; } = "";

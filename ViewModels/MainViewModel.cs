@@ -22,6 +22,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _bybitStatus = "—";
     [ObservableProperty] private string _okxStatus = "—";
     [ObservableProperty] private string _kucoinStatus = "—";
+    // 只显示版本号，不带时间（保证底部状态栏宽度不变，四个交易所状态不被挤压）
     public string AppVersion => string.Format("v{0}.{1}.{2}",
         System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.Major ?? 1,
         System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.Minor ?? 0,
@@ -153,6 +154,22 @@ public partial class MainViewModel : ObservableObject
         new Views.HistoryWindow
         {
             DataContext = new HistoryViewModel(_config, symbol ?? "", true),
+            Owner = Application.Current.MainWindow
+        }.ShowDialog();
+    }
+
+    /// <summary>打开链上大额转账监控窗口（可带币种聚焦）</summary>
+    [RelayCommand]
+    private void OpenChainMonitor(string? symbol)
+    {
+        var svc = _exchangeManager.ChainMonitor;
+        if (svc == null)
+        {
+            MessageBox.Show("链上监控未启用。", "链上监控", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        new Views.ChainMonitorWindow(svc, symbol)
+        {
             Owner = Application.Current.MainWindow
         }.ShowDialog();
     }

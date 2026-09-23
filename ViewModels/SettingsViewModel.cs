@@ -156,6 +156,37 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>记录上限变更通知（参数为最新上限）</summary>
     public event Action<int>? OnMaxRateRowsLimitChanged;
 
+    // ==================== 链上监控 ====================
+    // 直接读写 _config，所以不需要在 Load/Save 里各加一遍；改完立即生效
+    public string EtherscanApiKey
+    {
+        get => _config.EtherscanApiKey;
+        set { _config.EtherscanApiKey = value ?? ""; OnPropertyChanged(); }
+    }
+
+    public decimal ChainThresholdUsd
+    {
+        get => _config.ChainBigThresholdUsd;
+        set { _config.ChainBigThresholdUsd = value; OnPropertyChanged(); }
+    }
+
+    public bool ChainHotOnly
+    {
+        get => _config.ChainHotOnly;
+        set { _config.ChainHotOnly = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>加入坑位时回溯最近多少小时（0 = 不回溯）</summary>
+    public int ChainBackfillHours
+    {
+        get => _config.ChainBackfillHours;
+        set { _config.ChainBackfillHours = value; OnPropertyChanged(); }
+    }
+
+    public string ChainLabelInfo => Services.ChainMonitorService.LabelTableInfo();
+
+    public void RefreshLabelInfo() => OnPropertyChanged(nameof(ChainLabelInfo));
+
     [RelayCommand]
     private void Save()
     {

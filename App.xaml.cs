@@ -13,5 +13,6 @@ public partial class App : Application
         Resources.Add("DirectionTextConverter", new DirectionTextConverter());
         Resources.Add("DirectionColorConverter", new DirectionColorConverter());
         Resources.Add("PremiumColorConverter", new PremiumColorConverter());
+        Resources.Add("StringToBrush", new StringToBrushConverter());
     }
 }

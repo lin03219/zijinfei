@@ -25,6 +25,7 @@ public partial class MainWindow : Window
         DataContext = vm;
 
         InitializeComponent();
+        RestoreMainLayout();          // 记着上次手动调过的窗口大小
 
         alertEngine.OnAlert += info =>
         {
@@ -35,8 +36,42 @@ public partial class MainWindow : Window
 
         Closing += (_, _) =>
         {
+            SaveMainLayout();
             exchangeManager.Dispose();
         };
+    }
+
+    // ==================== 首页窗口尺寸记忆 ====================
+    // 与链上监控窗口同一套做法：宽高存程序目录 main_window.json，下次按这个开。
+    // 最大化/最小化时只记住"还原尺寸"，不会把最大化后的尺寸写成默认值。
+
+    private static string MainLayoutPath
+        => System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "main_window.json");
+
+    private void RestoreMainLayout()
+    {
+        try
+        {
+            if (!System.IO.File.Exists(MainLayoutPath)) return;
+            using var doc = System.Text.Json.JsonDocument.Parse(
+                System.IO.File.ReadAllText(MainLayoutPath, System.Text.Encoding.UTF8));
+            if (doc.RootElement.TryGetProperty("w", out var w) && w.TryGetDouble(out var wv) && wv >= 320)
+                Width = wv;
+            if (doc.RootElement.TryGetProperty("h", out var h) && h.TryGetDouble(out var hv) && hv >= 300)
+                Height = hv;
+        }
+        catch { }
+    }
+
+    private void SaveMainLayout()
+    {
+        try
+        {
+            if (WindowState != WindowState.Normal) return;
+            var json = $"{{\"w\":{Math.Round(ActualWidth)},\"h\":{Math.Round(ActualHeight)}}}";
+            System.IO.File.WriteAllText(MainLayoutPath, json, new System.Text.UTF8Encoding(false));
+        }
+        catch { }
     }
 
     private void InputSymbol_KeyDown(object sender, KeyEventArgs e)
@@ -61,6 +96,17 @@ public partial class MainWindow : Window
                 slot.ToggleModeCommand.Execute(null);
                 e.Handled = true;
             }
+    }
+
+    /// <summary>点击卡片底部的链上信号栏：打开链上监控窗口并聚焦该币</summary>
+    private void ChainSignal_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement el && el.DataContext is CoinSlot slot &&
+            DataContext is MainViewModel vm)
+        {
+            vm.OpenChainMonitorCommand.Execute(slot.Symbol);
+            e.Handled = true;
+        }
     }
 
     private void RateScrollViewer_PreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)

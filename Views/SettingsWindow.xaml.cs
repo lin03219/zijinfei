@@ -32,8 +32,28 @@ public partial class SettingsWindow : Window
                 case "GateSecret": vm.GateApiSecret = pwd.Password; break;
                 case "BitgetKey": vm.BitgetApiKey = pwd.Password; break;
                 case "BitgetSecret": vm.BitgetApiSecret = pwd.Password; break;
+                case "EtherscanKey": vm.EtherscanApiKey = pwd.Password; break;
             }
         }
+    }
+
+    /// <summary>联网重抓交易所地址表（eth-labels 公开源，免密钥）</summary>
+    private async void RefreshLabels_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button btn) return;
+        btn.IsEnabled = false;
+        LabelHint.Text = "正在抓取…（约 30 秒）";
+        try
+        {
+            var svc = new Services.ChainMonitorService(new Models.AppConfig(), null);
+            var n = await svc.RefreshLabelTableAsync();
+            LabelHint.Text = n > 0 ? $"已更新 {n:N0} 个地址" : "抓取失败，请检查网络";
+        }
+        catch (System.Exception ex)
+        {
+            LabelHint.Text = "失败：" + ex.GetType().Name;
+        }
+        finally { btn.IsEnabled = true; }
     }
 
     private void SyncAllPwdFromBinding()
@@ -52,6 +72,8 @@ public partial class SettingsWindow : Window
         SetPwd(GateSecretPwd, vm.GateApiSecret);
         SetPwd(BitgetKeyPwd, vm.BitgetApiKey);
         SetPwd(BitgetSecretPwd, vm.BitgetApiSecret);
+        SetPwd(EtherscanKeyPwd, vm.EtherscanApiKey);
+        LabelHint.Text = Services.ChainMonitorService.LabelTableInfo();
     }
 
     private static void SetPwd(PasswordBox pwd, string value)

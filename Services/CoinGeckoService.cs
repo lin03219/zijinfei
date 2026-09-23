@@ -1,4 +1,4 @@
-﻿using System.Net.Http;
+using System.Net.Http;
 using System.Text.Json;
 
 namespace FundingRateMonitor.Services;
@@ -11,6 +11,41 @@ public static class CoinGeckoService
         Timeout = TimeSpan.FromSeconds(15),
         DefaultRequestHeaders = { { "User-Agent", "FundingRateMonitor/1.0" } }
     };
+
+    // 免费档限额低，突发请求必被打回：所有请求串行 + 最小间隔 2 秒 + 失败退避重试。
+    private static readonly SemaphoreSlim _gate = new(1, 1);
+    private static DateTime _lastCallUtc = DateTime.MinValue;
+    private const int MinGapMs = 2000;
+
+    /// <summary>统一出口：串行化 + 最小间隔 + 退避重试（429 / 网络抖动都靠它兜住）</summary>
+    private static async Task<string> GetStringThrottledAsync(string url)
+    {
+        int[] backoffMs = { 0, 3000, 15000, 45000 };
+        Exception? last = null;
+
+        for (int attempt = 0; attempt < backoffMs.Length; attempt++)
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                var gap = MinGapMs - (int)(DateTime.UtcNow - _lastCallUtc).TotalMilliseconds;
+                if (gap > 0) await Task.Delay(gap);
+                _lastCallUtc = DateTime.UtcNow;
+                return await _http.GetStringAsync(url);
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+
+            if (attempt < backoffMs.Length - 1) await Task.Delay(backoffMs[attempt + 1]);
+        }
+        throw last ?? new HttpRequestException("请求失败");
+    }
 
     // 流通量缓存：币种详情市值用（240 分钟过期，避免频繁打免费接口）
 
@@ -42,61 +77,88 @@ public static class CoinGeckoService
     };
 
     /// <summary>查询持有者链接</summary>
-    public static async Task<HolderQueryResult> QueryAsync(string symbol)
+    /// <param name="forcedCoinId">手工指定的 CoinGecko coin id；用于同名币消歧（如 ONE 同时对应
+    /// ONEchain 与 Harmony，交易所的 ONE 其实是 Harmony）。非空时跳过搜索，直接用该 id 取详情。</param>
+    public static async Task<HolderQueryResult> QueryAsync(string symbol, string? forcedCoinId = null)
     {
         var result = new HolderQueryResult();
 
-        // 步骤1: 搜索
+        // 步骤1: 搜索（有手工指定则跳过）
         try
         {
-            var searchUrl = $"https://api.coingecko.com/api/v3/search?query={Uri.EscapeDataString(symbol)}";
-            var searchJson = await _http.GetStringAsync(searchUrl);
-            using var searchDoc = JsonDocument.Parse(searchJson);
-            var coins = searchDoc.RootElement.GetProperty("coins");
+            string? coinId = string.IsNullOrWhiteSpace(forcedCoinId) ? null : forcedCoinId!.Trim();
 
-            if (coins.GetArrayLength() == 0)
-            {
-                result.Error = "CoinGecko 未收录该币种";
-                return result;
-            }
-
-            // 匹配逻辑
-            string? coinId = null;
-            var symUpper = symbol.Trim().ToUpperInvariant();
-            foreach (var coin in coins.EnumerateArray())
-            {
-                var coinSymbol = coin.GetProperty("symbol").GetString() ?? "";
-                var coinName = coin.GetProperty("name").GetString() ?? "";
-                if (coinSymbol.Equals(symUpper, StringComparison.OrdinalIgnoreCase))
-                {
-                    coinId = coin.GetProperty("id").GetString();
-                    break;
-                }
-            }
             if (coinId == null)
             {
-                // 按 name 匹配
+                var searchUrl = $"https://api.coingecko.com/api/v3/search?query={Uri.EscapeDataString(symbol)}";
+                var searchJson = await GetStringThrottledAsync(searchUrl);
+                using var searchDoc = JsonDocument.Parse(searchJson);
+                var coins = searchDoc.RootElement.GetProperty("coins");
+
+                if (coins.GetArrayLength() == 0)
+                {
+                    result.Error = "CoinGecko 未收录该币种";
+                    return result;
+                }
+
+                // 匹配逻辑：先收集所有符号完全匹配的候选（可能多个，如 ONE 有 ONEchain / Harmony）
+                var symUpper = symbol.Trim().ToUpperInvariant();
+                var matches = new List<string>();
                 foreach (var coin in coins.EnumerateArray())
                 {
-                    var coinName = coin.GetProperty("name").GetString() ?? "";
-                    if (coinName.Equals(symbol.Trim(), StringComparison.OrdinalIgnoreCase))
+                    var coinSymbol = coin.GetProperty("symbol").GetString() ?? "";
+                    if (coinSymbol.Equals(symUpper, StringComparison.OrdinalIgnoreCase))
                     {
-                        coinId = coin.GetProperty("id").GetString();
-                        break;
+                        var id = coin.GetProperty("id").GetString();
+                        if (!string.IsNullOrWhiteSpace(id) && !matches.Contains(id!)) matches.Add(id!);
                     }
                 }
+                if (matches.Count == 0)
+                {
+                    // 退回按 name 匹配
+                    foreach (var coin in coins.EnumerateArray())
+                    {
+                        var coinName = coin.GetProperty("name").GetString() ?? "";
+                        if (coinName.Equals(symbol.Trim(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            var id = coin.GetProperty("id").GetString();
+                            if (!string.IsNullOrWhiteSpace(id)) { matches.Add(id!); break; }
+                        }
+                    }
+                }
+                if (matches.Count == 0)
+                {
+                    result.Error = "CoinGecko 未收录该币种";
+                    return result;
+                }
+
+                // 候选唯一直接用；多个则按交易所交易符号消歧
+                coinId = matches.Count == 1
+                    ? matches[0]
+                    : (await PickByExchangeTickerAsync(symUpper, matches) ?? matches[0]);
+
+                result.SearchName = coins[0].GetProperty("name").GetString() ?? "";
             }
-            if (coinId == null)
+            else
             {
-                result.Error = "CoinGecko 未收录该币种";
+                result.SearchName = "（手工指定 " + coinId + "）";
+            }
+
+            result.CoinId = coinId;
+
+            // 步骤2: 详情（失败必须显式标记 —— 否则链路下游会把"接口请求失败"误判成"原生币"）
+            var detailUrl = $"https://api.coingecko.com/api/v3/coins/{coinId}?localization=false&community_data=false&developer_data=false";
+            // 串行 + 最小间隔 + 退避重试已在 GetStringThrottledAsync 内部完成，这里只负责把失败转成原因
+            string detailJson;
+            try
+            {
+                detailJson = await GetStringThrottledAsync(detailUrl);
+            }
+            catch (Exception ex2)
+            {
+                result.Error = $"链上数据源请求失败（{ex2.GetType().Name}）";
                 return result;
             }
-            result.CoinId = coinId;
-            result.SearchName = coins[0].GetProperty("name").GetString() ?? "";
-
-            // 步骤2: 详情
-            var detailUrl = $"https://api.coingecko.com/api/v3/coins/{coinId}?localization=false&community_data=false&developer_data=false";
-            var detailJson = await _http.GetStringAsync(detailUrl);
             using var detailDoc = JsonDocument.Parse(detailJson);
             var root = detailDoc.RootElement;
 
@@ -114,6 +176,8 @@ public static class CoinGeckoService
             {
                 foreach (var chain in platforms.EnumerateObject())
                 {
+                    // CoinGecko 用空字符串的链名表示"原生币"（ETH / BTC / Harmony 等）
+                    if (string.IsNullOrWhiteSpace(chain.Name)) { result.IsNativeCoin = true; continue; }
                     var addr = chain.Value.GetString();
                     if (string.IsNullOrWhiteSpace(addr)) continue;
 
@@ -149,6 +213,52 @@ public static class CoinGeckoService
         catch (Exception ex) { result.Error = $"查询失败: {ex.Message}"; }
 
         return result;
+    }
+
+    /// <summary>
+    /// 同名币消歧：交易所的符号才是有意义的锚点。
+    /// 例：符号 ONE 在 CoinGecko 有两个候选，而交易所里的 ONE 只对应 Harmony ——
+    /// 另一个候选 ONEchain 在交易所挂的符号其实是 CROSS。
+    /// 做法：拉候选的报价源，只统计"关注的交易所"里 base 符号正好等于该符号的条目，
+    /// 带 USDT 交易对的加权。得分最高者胜出，全部为 0 则返回 null（调用方退回原候选）。
+    /// </summary>
+    private static async Task<string?> PickByExchangeTickerAsync(string symUpper, List<string> candidates)
+    {
+        string[] tracked = { "binance", "okx", "okex", "bybit", "kucoin", "gate", "bitget" };
+        int bestScore = 0;
+        string? bestId = null;
+
+        foreach (var cid in candidates.Take(4))
+        {
+            int score = 0;
+            try
+            {
+                var url = $"https://api.coingecko.com/api/v3/coins/{cid}/tickers?include_exchange_logo=false&depth=false";
+                var json = await GetStringThrottledAsync(url);
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("tickers", out var arr))
+                {
+                    foreach (var t in arr.EnumerateArray())
+                    {
+                        var exId = t.TryGetProperty("market", out var mk) && mk.TryGetProperty("identifier", out var ei)
+                            ? (ei.GetString() ?? "").ToLowerInvariant() : "";
+                        if (!tracked.Any(k => exId.Contains(k))) continue;
+
+                        var baseSym = (t.TryGetProperty("base", out var b) ? b.GetString() : "") ?? "";
+                        if (!baseSym.Equals(symUpper, StringComparison.OrdinalIgnoreCase)) continue;
+                        score += 10;
+
+                        var targetSym = (t.TryGetProperty("target", out var tg) ? tg.GetString() : "") ?? "";
+                        if (targetSym.Equals("USDT", StringComparison.OrdinalIgnoreCase)) score += 5;
+                    }
+                }
+            }
+            catch { }
+
+            if (score > bestScore) { bestScore = score; bestId = cid; }
+            await Task.Delay(200);
+        }
+        return bestId;
     }
 
     private static string ChainDisplayName(string chain)
@@ -189,6 +299,8 @@ public class HolderQueryResult
     public double Change24h { get; set; }
     public List<HolderLink> Links { get; set; } = new();
     public string? Error { get; set; }
+    /// <summary>是否为原生币（CoinGecko 的 platforms 只给了空链名，如 ETH / BTC / Harmony）</summary>
+    public bool IsNativeCoin { get; set; }
     public bool HasData => Links.Count > 0 || Error != null;
 }
 

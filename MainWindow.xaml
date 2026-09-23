@@ -71,6 +71,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
 
                                 <!-- 标题栏 -->
@@ -340,6 +341,26 @@
                                         </ItemsControl>
                                     </Grid>
                                 </ScrollViewer>
+
+                                <!-- 链上信号栏：点击进入链上监控窗口 -->
+                                <Border Grid.Row="4" Padding="6,3" Cursor="Hand" Background="#FAFAFA"
+                                        BorderBrush="#ECECEC" BorderThickness="0,1,0,0"
+                                        MouseLeftButtonDown="ChainSignal_Click"
+                                        Visibility="{Binding ChainMonitoring, Converter={StaticResource BoolToVisibility}}">
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="链上" FontSize="10" Foreground="#888888" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding ChainFlowText}" FontSize="11" FontWeight="Bold"
+                                                       Margin="6,0,0,0" VerticalAlignment="Center"
+                                                       ToolTip="{Binding ChainFlowTip}"
+                                                       Foreground="{Binding ChainFlowColor, Converter={StaticResource StringToBrush}}"/>
+                                            <TextBlock Text="{Binding ChainBigText}" FontSize="10" Foreground="#888888"
+                                                       Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="›" FontSize="12" Foreground="#AAAAAA"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    </Grid>
+                                </Border>
                             </Grid>
                         </Border>
                     </DataTemplate>
