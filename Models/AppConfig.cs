@@ -163,6 +163,10 @@ public class AppConfig
     public string OkxPassphrase { get; set; } = "";
     public string KucoinApiKey { get; set; } = "";
     public string KucoinApiSecret { get; set; } = "";
+    public string GateApiKey { get; set; } = "";
+    public string GateApiSecret { get; set; } = "";
+    public string BitgetApiKey { get; set; } = "";
+    public string BitgetApiSecret { get; set; } = "";
     /// <summary>CoinMarketCap API Key（币种详情市值数据源，币安口径）</summary>
 
     public AnnounceConfig Announce { get; set; } = new();

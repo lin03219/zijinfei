@@ -28,6 +28,10 @@ public partial class SettingsWindow : Window
                 case "OkxPassphrase": vm.OkxPassphrase = pwd.Password; break;
                 case "KucoinKey": vm.KucoinApiKey = pwd.Password; break;
                 case "KucoinSecret": vm.KucoinApiSecret = pwd.Password; break;
+                case "GateKey": vm.GateApiKey = pwd.Password; break;
+                case "GateSecret": vm.GateApiSecret = pwd.Password; break;
+                case "BitgetKey": vm.BitgetApiKey = pwd.Password; break;
+                case "BitgetSecret": vm.BitgetApiSecret = pwd.Password; break;
             }
         }
     }
@@ -44,6 +48,10 @@ public partial class SettingsWindow : Window
         SetPwd(OkxPassphrasePwd, vm.OkxPassphrase);
         SetPwd(KucoinKeyPwd, vm.KucoinApiKey);
         SetPwd(KucoinSecretPwd, vm.KucoinApiSecret);
+        SetPwd(GateKeyPwd, vm.GateApiKey);
+        SetPwd(GateSecretPwd, vm.GateApiSecret);
+        SetPwd(BitgetKeyPwd, vm.BitgetApiKey);
+        SetPwd(BitgetSecretPwd, vm.BitgetApiSecret);
     }
 
     private static void SetPwd(PasswordBox pwd, string value)

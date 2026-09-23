@@ -151,6 +151,62 @@
                             </Grid>
                             <Button Grid.Column="2" Content="👁" Width="20" Height="20" FontSize="9" Padding="0" Click="ToggleEye_Click" Tag="KucoinSecret" Style="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"/>
                         </Grid>
+
+                        <TextBlock Text="GATE" FontWeight="Bold" Margin="0,4,0,1" FontSize="11"/>
+                        <Grid Margin="0,1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="36"/>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="24"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Key" Grid.Column="0" VerticalAlignment="Center" FontSize="10" Foreground="#888"/>
+                            <Grid Grid.Column="1">
+                                <PasswordBox x:Name="GateKeyPwd" PasswordChanged="ApiPwd_Changed" Tag="GateKey" FontSize="10"/>
+                                <TextBox x:Name="GateKeyTxt" Text="{Binding GateApiKey, UpdateSourceTrigger=PropertyChanged}" Visibility="Collapsed" FontSize="10"/>
+                            </Grid>
+                            <Button Grid.Column="2" Content="👁" Width="20" Height="20" FontSize="9" Padding="0" Click="ToggleEye_Click" Tag="GateKey" Style="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"/>
+                        </Grid>
+                        <Grid Margin="0,1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="36"/>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="24"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="秘钥" Grid.Column="0" VerticalAlignment="Center" FontSize="10" Foreground="#888"/>
+                            <Grid Grid.Column="1">
+                                <PasswordBox x:Name="GateSecretPwd" PasswordChanged="ApiPwd_Changed" Tag="GateSecret" FontSize="10"/>
+                                <TextBox x:Name="GateSecretTxt" Text="{Binding GateApiSecret, UpdateSourceTrigger=PropertyChanged}" Visibility="Collapsed" FontSize="10"/>
+                            </Grid>
+                            <Button Grid.Column="2" Content="👁" Width="20" Height="20" FontSize="9" Padding="0" Click="ToggleEye_Click" Tag="GateSecret" Style="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"/>
+                        </Grid>
+
+                        <TextBlock Text="BGET" FontWeight="Bold" Margin="0,4,0,1" FontSize="11"/>
+                        <Grid Margin="0,1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="36"/>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="24"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Key" Grid.Column="0" VerticalAlignment="Center" FontSize="10" Foreground="#888"/>
+                            <Grid Grid.Column="1">
+                                <PasswordBox x:Name="BitgetKeyPwd" PasswordChanged="ApiPwd_Changed" Tag="BitgetKey" FontSize="10"/>
+                                <TextBox x:Name="BitgetKeyTxt" Text="{Binding BitgetApiKey, UpdateSourceTrigger=PropertyChanged}" Visibility="Collapsed" FontSize="10"/>
+                            </Grid>
+                            <Button Grid.Column="2" Content="👁" Width="20" Height="20" FontSize="9" Padding="0" Click="ToggleEye_Click" Tag="BitgetKey" Style="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"/>
+                        </Grid>
+                        <Grid Margin="0,1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="36"/>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="24"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="秘钥" Grid.Column="0" VerticalAlignment="Center" FontSize="10" Foreground="#888"/>
+                            <Grid Grid.Column="1">
+                                <PasswordBox x:Name="BitgetSecretPwd" PasswordChanged="ApiPwd_Changed" Tag="BitgetSecret" FontSize="10"/>
+                                <TextBox x:Name="BitgetSecretTxt" Text="{Binding BitgetApiSecret, UpdateSourceTrigger=PropertyChanged}" Visibility="Collapsed" FontSize="10"/>
+                            </Grid>
+                            <Button Grid.Column="2" Content="👁" Width="20" Height="20" FontSize="9" Padding="0" Click="ToggleEye_Click" Tag="BitgetSecret" Style="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"/>
+                        </Grid>
                     </StackPanel>
                 </GroupBox>
 
@@ -209,6 +265,7 @@
                             <TextBlock Text="分钟提醒" VerticalAlignment="Center" Margin="4,0,0,0"/>
                         </StackPanel>
                     </StackPanel>
+
                 </GroupBox>
 
 
@@ -234,6 +291,7 @@
                         </StackPanel>
                         <TextBlock Text="间隔=条件满足时持续提醒的频率（秒）；机器人开启『签名校验』时需填密钥" FontSize="9" Foreground="#AAA" Margin="0,4,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
+
                 </GroupBox>
                 <GroupBox Header="网络代理" Foreground="#1E90FF" BorderBrush="#C0C0C0" Padding="6" Margin="0,0,0,6">
                     <StackPanel>
@@ -243,6 +301,7 @@
                             <TextBox Text="{Binding ProxyAddress}" Width="140" Margin="8,0,0,0"/>
                         </StackPanel>
                     </StackPanel>
+
                 </GroupBox>
             </StackPanel>
 
@@ -371,6 +430,7 @@
 
                         <TextBlock Text="留空起始/结束 = 全时段持续采集" FontSize="9" Foreground="#AAA" Margin="0,6,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
+
                 </GroupBox>
 
                 <GroupBox Header="采集设置" Foreground="#1E90FF" BorderBrush="#C0C0C0" Padding="6" Margin="0,6,0,0">
@@ -396,6 +456,7 @@
                             <TextBlock Text="条" VerticalAlignment="Center" Margin="3,0,0,0" Foreground="#888888"/>
                         </StackPanel>
                     </StackPanel>
+
                 </GroupBox>
             </StackPanel>
         </Grid>

@@ -34,7 +34,7 @@ public class CoinDetailService
     {
         var rows = new List<CoinDetailRow>();
         var sym = symbol.ToUpperInvariant();
-        var tasks = new[] { FetchBinanceAsync(sym), FetchBybitAsync(sym), FetchOkxAsync(sym), FetchKucoinAsync(sym) };
+        var tasks = new[] { FetchBinanceAsync(sym), FetchBybitAsync(sym), FetchOkxAsync(sym), FetchKucoinAsync(sym), FetchGateAsync(sym), FetchBitgetAsync(sym) };
         var results = await Task.WhenAll(tasks);
         foreach (var r in results) if (r != null) rows.Add(r);
         return rows;
@@ -541,6 +541,169 @@ public class CoinDetailService
             }
         }
         catch { }
+    }
+
+
+    // ==================== GATE（Gate.io）====================
+    private async Task<CoinDetailRow?> FetchGateAsync(string symbol)
+    {
+        var row = new CoinDetailRow { Exchange = "GATE" };
+        try
+        {
+            var pair = symbol + "_USDT";
+            // 合约行情：标记价/指数价/费率/成交量/未平仓张数
+            var tResp = await _http.GetStringAsync("https://api.gateio.ws/api/v4/futures/usdt/tickers?contract=" + pair);
+            using var tDoc = JsonDocument.Parse(tResp);
+            var tArr = tDoc.RootElement;
+            if (tArr.GetArrayLength() == 0) return null;
+            var td = tArr[0];
+            if (td.TryGetProperty("volume_24h_quote", out var qv)) row.ContractVolume = FormatVol(qv.GetString());
+            if (td.TryGetProperty("mark_price", out var mp)) row.MarkPrice = mp.GetString();
+            if (td.TryGetProperty("last", out var lp)) row.SpotPrice = lp.GetString();
+            if (td.TryGetProperty("funding_rate", out var fr)) row.CurrentRate = ParseRateDisplay(fr.GetString());
+            double totalSize = 0, mult = 0, markVal = 0;
+            if (td.TryGetProperty("total_size", out var ts) && td.TryGetProperty("quanto_multiplier", out var qm) &&
+                double.TryParse(ts.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out totalSize) &&
+                double.TryParse(qm.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out mult) &&
+                double.TryParse(row.MarkPrice, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out markVal))
+                row.OpenInterest = FormatVol((totalSize * mult * markVal).ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+
+            // 结算周期
+            try
+            {
+                var cResp = await _http.GetStringAsync("https://api.gateio.ws/api/v4/futures/usdt/contracts/" + pair);
+                using var cDoc = JsonDocument.Parse(cResp);
+                if (cDoc.RootElement.TryGetProperty("funding_interval", out var fi) && fi.TryGetInt64(out var fiSec))
+                    row.SettlementInterval = (fiSec / 3600) + "时";
+            }
+            catch { }
+
+            // 账户多空比（lsr_account 为多/空比值，换算多空占比）
+            try
+            {
+                var sResp = await _http.GetStringAsync("https://api.gateio.ws/api/v4/futures/usdt/contract_stats?contract=" + pair);
+                using var sDoc = JsonDocument.Parse(sResp);
+                if (sDoc.RootElement.GetArrayLength() > 0 && sDoc.RootElement[0].TryGetProperty("lsr_account", out var lsr) &&
+                    double.TryParse(lsr.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lsrVal) && lsrVal > 0)
+                {
+                    var longPct = lsrVal / (1 + lsrVal) * 100;
+                    row.OiLongShort = longPct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%/" +
+                                      (100 - longPct).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%";
+                }
+            }
+            catch { }
+
+            // 现货
+            try
+            {
+                var spResp = await _http.GetStringAsync("https://api.gateio.ws/api/v4/spot/tickers?currency_pair=" + pair);
+                using var spDoc = JsonDocument.Parse(spResp);
+                if (spDoc.RootElement.GetArrayLength() > 0)
+                {
+                    var sd = spDoc.RootElement[0];
+                    if (sd.TryGetProperty("quote_volume", out var sqv)) row.SpotVolume = FormatVol(sqv.GetString());
+                    if (sd.TryGetProperty("last", out var slp)) row.SpotPrice = slp.GetString();
+                }
+            }
+            catch { }
+
+            // 充提链：Gate 公开接口免 Key（chains 含充值/提现状态）
+            try
+            {
+                var crResp = await _http.GetStringAsync("https://api.gateio.ws/api/v4/spot/currencies/" + symbol);
+                using var crDoc = JsonDocument.Parse(crResp);
+                var depOn = new List<string>(); var depOff = new List<string>();
+                var wdOn = new List<string>(); var wdOff = new List<string>();
+                if (crDoc.RootElement.TryGetProperty("chains", out var chains))
+                {
+                    foreach (var ch in chains.EnumerateArray())
+                    {
+                        var chName = ch.TryGetProperty("name", out var cn) ? cn.GetString() : "";
+                        if (string.IsNullOrEmpty(chName)) continue;
+                        bool depDisabled = ch.TryGetProperty("deposit_disabled", out var dd) && dd.GetBoolean();
+                        bool wdDisabled = ch.TryGetProperty("withdraw_disabled", out var wd) && wd.GetBoolean();
+                        if (depDisabled) depOff.Add(chName); else depOn.Add(chName);
+                        if (wdDisabled) wdOff.Add(chName); else wdOn.Add(chName);
+                    }
+                }
+                row.DepositOn = FormatChains(depOn); row.DepositOff = FormatChains(depOff);
+                row.WithdrawOn = FormatChains(wdOn); row.WithdrawOff = FormatChains(wdOff);
+            }
+            catch { }
+        }
+        catch { return null; }
+        return row;
+    }
+
+    // ==================== BGET（Bitget）====================
+    private async Task<CoinDetailRow?> FetchBitgetAsync(string symbol)
+    {
+        var row = new CoinDetailRow { Exchange = "BGET" };
+        try
+        {
+            var pair = symbol + "USDT";
+            // 合约行情：标记价/指数价/费率/成交量/未平仓币数
+            var tResp = await _http.GetStringAsync("https://api.bitget.com/api/v2/mix/market/ticker?symbol=" + pair + "&productType=USDT-FUTURES");
+            using var tDoc = JsonDocument.Parse(tResp);
+            var tData = tDoc.RootElement.GetProperty("data");
+            if (tData.GetArrayLength() == 0) return null;
+            var td = tData[0];
+            string? contractVol = null;
+            if (td.TryGetProperty("usdtVolume", out var cq)) contractVol = cq.GetString();
+            else if (td.TryGetProperty("quoteVolume", out var cq2)) contractVol = cq2.GetString();
+            if (!string.IsNullOrEmpty(contractVol)) row.ContractVolume = FormatVol(contractVol);
+            if (td.TryGetProperty("markPrice", out var mp)) row.MarkPrice = mp.GetString();
+            if (td.TryGetProperty("lastPr", out var lp)) row.SpotPrice = lp.GetString();
+            if (td.TryGetProperty("fundingRate", out var fr)) row.CurrentRate = ParseRateDisplay(fr.GetString());
+            // 未平仓量：holdingAmount 为币数量 × 标记价
+            if (td.TryGetProperty("holdingAmount", out var ha) &&
+                double.TryParse(ha.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var haVal) &&
+                double.TryParse(row.MarkPrice, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bmpVal))
+                row.OpenInterest = FormatVol((haVal * bmpVal).ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+
+            // 结算周期（fundInterval 为小时字符串）
+            try
+            {
+                var cResp = await _http.GetStringAsync("https://api.bitget.com/api/v2/mix/market/contracts?symbol=" + pair + "&productType=USDT-FUTURES");
+                using var cDoc = JsonDocument.Parse(cResp);
+                var cData = cDoc.RootElement.GetProperty("data");
+                if (cData.GetArrayLength() > 0 && cData[0].TryGetProperty("fundInterval", out var fi))
+                    row.SettlementInterval = fi.GetString() + "时";
+            }
+            catch { }
+
+            // 现货
+            try
+            {
+                var spResp = await _http.GetStringAsync("https://api.bitget.com/api/v2/spot/market/tickers?symbol=" + pair);
+                using var spDoc = JsonDocument.Parse(spResp);
+                var spData = spDoc.RootElement.GetProperty("data");
+                if (spData.GetArrayLength() > 0)
+                {
+                    var sd = spData[0];
+                    string? spotVol = null;
+                    if (sd.TryGetProperty("usdtVolume", out var sqv)) spotVol = sqv.GetString();
+                    else if (sd.TryGetProperty("quoteVolume", out var sqv2)) spotVol = sqv2.GetString();
+                    if (!string.IsNullOrEmpty(spotVol)) row.SpotVolume = FormatVol(spotVol);
+                    if (sd.TryGetProperty("lastPr", out var slp)) row.SpotPrice = slp.GetString();
+                }
+            }
+            catch { }
+
+            // 多空比：Bitget 公开接口无此数据，保持 "--"
+            // 充提链：暂无 API Key 配置，显示需API
+            row.WithdrawOn = "需API"; row.WithdrawOff = ""; row.DepositOn = "需API"; row.DepositOff = "";
+        }
+        catch { return null; }
+        return row;
+    }
+
+    private static string ParseRateDisplay(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw)) return "—";
+        if (decimal.TryParse(raw, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d))
+            return (d * 100).ToString("+0.0000;-0.0000", System.Globalization.CultureInfo.InvariantCulture);
+        return "—";
     }
 
     private static string HmacSha256(string message, string secret)

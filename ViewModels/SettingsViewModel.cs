@@ -29,6 +29,10 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _okxPassphrase = "";
     [ObservableProperty] private string _kucoinApiKey = "";
     [ObservableProperty] private string _kucoinApiSecret = "";
+    [ObservableProperty] private string _gateApiKey = "";
+    [ObservableProperty] private string _gateApiSecret = "";
+    [ObservableProperty] private string _bitgetApiKey = "";
+    [ObservableProperty] private string _bitgetApiSecret = "";
 
     [ObservableProperty] private bool _soundNotify;
     [ObservableProperty] private int _soundVolume;
@@ -98,6 +102,10 @@ public partial class SettingsViewModel : ObservableObject
         OkxPassphrase = config.OkxPassphrase;
         KucoinApiKey = config.KucoinApiKey;
         KucoinApiSecret = config.KucoinApiSecret;
+        GateApiKey = config.GateApiKey;
+        GateApiSecret = config.GateApiSecret;
+        BitgetApiKey = config.BitgetApiKey;
+        BitgetApiSecret = config.BitgetApiSecret;
 
         var a = config.AlertRules;
         SoundNotify = a.SoundNotify;
@@ -170,6 +178,10 @@ public partial class SettingsViewModel : ObservableObject
         _config.OkxPassphrase = OkxPassphrase;
         _config.KucoinApiKey = KucoinApiKey;
         _config.KucoinApiSecret = KucoinApiSecret;
+        _config.GateApiKey = GateApiKey;
+        _config.GateApiSecret = GateApiSecret;
+        _config.BitgetApiKey = BitgetApiKey;
+        _config.BitgetApiSecret = BitgetApiSecret;
         _config.FeishuReminderEnabled = FeishuReminderEnabled;
         _config.FeishuWebhook = FeishuWebhook;
         _config.FeishuWebhookSecret = FeishuWebhookSecret;

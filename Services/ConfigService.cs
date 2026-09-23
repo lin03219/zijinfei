@@ -67,6 +67,14 @@ public static class ConfigService
                 config.KucoinApiKey = existing.KucoinApiKey;
             if (string.IsNullOrWhiteSpace(config.KucoinApiSecret) && !string.IsNullOrWhiteSpace(existing.KucoinApiSecret))
                 config.KucoinApiSecret = existing.KucoinApiSecret;
+            if (string.IsNullOrWhiteSpace(config.GateApiKey) && !string.IsNullOrWhiteSpace(existing.GateApiKey))
+                config.GateApiKey = existing.GateApiKey;
+            if (string.IsNullOrWhiteSpace(config.GateApiSecret) && !string.IsNullOrWhiteSpace(existing.GateApiSecret))
+                config.GateApiSecret = existing.GateApiSecret;
+            if (string.IsNullOrWhiteSpace(config.BitgetApiKey) && !string.IsNullOrWhiteSpace(existing.BitgetApiKey))
+                config.BitgetApiKey = existing.BitgetApiKey;
+            if (string.IsNullOrWhiteSpace(config.BitgetApiSecret) && !string.IsNullOrWhiteSpace(existing.BitgetApiSecret))
+                config.BitgetApiSecret = existing.BitgetApiSecret;
 
             // 结算周期空值保护
             MergeSettle(config.BinanceSettlementPoll, existing.BinanceSettlementPoll);
