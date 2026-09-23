@@ -139,31 +139,34 @@ public class SharedExchangePoller : IDisposable
 
     private async Task<bool> FetchOkIndexTickersAsync(string[] symbols, CancellationToken ct)
     {
-        try
+        // OKX index-tickers 不支持逗号批量（多币返回 51001），改为逐币请求
+        foreach (var symbol in symbols)
         {
-            var instIds = string.Join(",", symbols.Select(s => s + "-USDT"));
-            var url = "https://www.okx.com/api/v5/market/index-tickers?instId=" + instIds;
-            CountOkRequest();
-            var resp = await _http.GetAsync(url, ct);
-            if (resp.StatusCode == HttpStatusCode.TooManyRequests) return true;
-            if (!resp.IsSuccessStatusCode) return false;
-            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-            if (!doc.RootElement.TryGetProperty("data", out var data)) return false;
-            foreach (var item in data.EnumerateArray())
+            try
             {
+                var url = "https://www.okx.com/api/v5/market/index-tickers?instId=" + symbol + "-USDT";
+                CountOkRequest();
+                var resp = await _http.GetAsync(url, ct);
+                if (resp.StatusCode == HttpStatusCode.TooManyRequests) return true;
+                if (!resp.IsSuccessStatusCode) continue;
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                if (!doc.RootElement.TryGetProperty("data", out var data) || data.GetArrayLength() == 0) continue;
+                var item = data[0];
                 if (!item.TryGetProperty("instId", out var idEl) || !item.TryGetProperty("idxPx", out var pxEl)) continue;
                 var spotId = idEl.GetString();
                 if (spotId == null || !spotId.EndsWith("-USDT")) continue;
                 if (!TryParseDecimal(pxEl, out var index)) continue;
-                var symbol = spotId.Substring(0, spotId.Length - 5);
-                _okIndex[symbol] = index;
-                var cachedMark = _okMark.TryGetValue(symbol, out var cm) ? cm : 0m;
-                OnPriceUpdated?.Invoke("OK", symbol, cachedMark, index);
+                var sym = spotId.Substring(0, spotId.Length - 5);
+                _okIndex[sym] = index;
+                // 标记价尚未取到时不要推送：用 0 顶替会让溢价算成 -100%（界面显示 +100%）。
+                // 等 mark 请求回来时会带着本次缓存的指数价一起推送。
+                if (_okMark.TryGetValue(sym, out var cachedMark))
+                    OnPriceUpdated?.Invoke("OK", sym, cachedMark, index);
             }
-            return false;
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests) { return true; }
+            catch (Exception) { }
         }
-        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests) { return true; }
-        catch (Exception) { return false; }
+        return false;
     }
 
     private async Task<bool> FetchOkMarkPricesAsync(string[] symbols, CancellationToken ct)

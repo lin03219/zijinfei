@@ -135,7 +135,9 @@ public partial class CoinSlot : ObservableObject
 
     private static decimal? CalcPremium(decimal? mark, decimal? index)
     {
-        if (!mark.HasValue || !index.HasValue || index.Value == 0) return null;
+        // mark/index 任一为 0 都视为无效行情（各取数处用 0 表示“尚未取到”），
+        // 否则会算出 (0-index)/index = -100% 这类假值，界面上表现为 100%
+        if (!mark.HasValue || !index.HasValue || mark.Value == 0 || index.Value == 0) return null;
         return Math.Round((mark.Value - index.Value) / index.Value * 100, 4);
     }
 

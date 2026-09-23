@@ -37,6 +37,7 @@ public class ExchangeManager : IDisposable
     private DateTime _lastForceReconnectTime = DateTime.MinValue;
 
     private Views.RateLimitWindow? _rateLimitWindow;
+    private readonly BinanceFundingInfoHub _fundingHub;
     public ObservableCollection<CoinSlot> Slots { get; } = new();
     public event Action<string>? OnLog;
 
@@ -59,6 +60,12 @@ public class ExchangeManager : IDisposable
         _healthTimer.Elapsed += (_, _) => CheckHealth();
         _healthTimer.Start();
 
+        // 币安结算周期共享查询：fundingInfo 是全量接口，多币共用一次请求；
+        // 任一币的 nextFundingTime 跳变即触发核实，另有 5 分钟兜底
+        _fundingHub = new BinanceFundingInfoHub(_proxy);
+        _fundingHub.OnInstrumentInfoUpdated += (symbol, interval, cap) => UpdateSlotInstrumentInfo(symbol, "币安", interval, cap);
+        _fundingHub.OnLog += m => OnLog?.Invoke(m);
+
         // OK/KU 共享轮询：多币合并低频请求 + 429 指数退避 + 限流弹窗
         _sharedPoller = new SharedExchangePoller(config, _proxy);
         _sharedPoller.OnRateUpdated += (ex, symbol, rate, next) => HandleRateWithHealth(symbol, ex, rate, next);
@@ -73,7 +80,7 @@ public class ExchangeManager : IDisposable
     {
         symbol = symbol.ToUpperInvariant().Trim();
         if (Slots.Any(s => s.Symbol == symbol)) return;
-        if (Slots.Count >= 5) return;
+        if (Slots.Count >= 3) return;
 
         var slot = new CoinSlot { Symbol = symbol, MaxRows = _maxRows };
         Slots.Add(slot);
@@ -144,8 +151,7 @@ public class ExchangeManager : IDisposable
         switch (exchange)
         {
             case "币安":
-                conn.Binance = new BinanceWs(_proxy, _config.BinanceSettlementPoll);
-                conn.Binance.CurrentIntervalHours = slot.BinanceInterval;
+                conn.Binance = new BinanceWs(_fundingHub, _proxy);
                 conn.Binance.OnLog += m => WrapLog(symbol, m);
                 conn.Binance.OnFundingRateUpdated += (s, r, n) =>
                 {
@@ -153,8 +159,9 @@ public class ExchangeManager : IDisposable
                     HandleRateWithHealth(symbol, "币安", r, n, t);
                 };
                 conn.Binance.OnPriceUpdated += (ex, m, idx) => UpdateSlotPrice(symbol, ex, m, idx);
-                conn.Binance.OnInstrumentInfoUpdated += (ex, i, c) => UpdateSlotInstrumentInfo(symbol, ex, i, c);
                 conn.Binance.Connect(symbol);
+                // 交给共享中枢统一查询周期（全量接口，多币共用一次请求）
+                _fundingHub.AddSymbol(symbol);
                 connected.Add("币安");
                 break;
             case "BIT":
@@ -370,6 +377,7 @@ public class ExchangeManager : IDisposable
         slot.Clear();
         Slots.Remove(slot);
         _sharedPoller.RemoveSymbol(symbol);
+        _fundingHub.RemoveSymbol(symbol);
         if (_connections.TryGetValue(symbol, out var conn))
         {
             conn.Dispose();
@@ -532,6 +540,7 @@ public class ExchangeManager : IDisposable
         _healthTimer.Stop();
         _healthTimer.Dispose();
         _sharedPoller.Dispose();
+        _fundingHub.Dispose();
         foreach (var (_, conn) in _connections) conn.Dispose();
     }
 
