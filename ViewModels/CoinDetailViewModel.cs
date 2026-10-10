@@ -100,6 +100,34 @@ public partial class CoinDetailViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 关窗时自动存一次快照（2026-10-09 老板要求）。
+    /// 目的和指数成分窗口一致：**下次打开就能跟"上次你看的时候"对比**，
+    /// 不用惦记着先点那个 📸 按钮。
+    ///
+    /// 和手动 <see cref="TakeSnapshot"/> 的区别：
+    /// - **静默**：不更新 Status、不重载界面列表 —— 窗口马上就关了，那些都是白做
+    /// - **同步等待落盘**：抢在窗口真正关闭之前写完，避免"窗口关了、写还没跑完"
+    /// - 没数据直接跳过（打开就关的情况，Rows 是空的）
+    ///
+    /// 手动点过 📸 之后再关窗会多存一条，这是有意的：
+    /// 手动那次是"你看的时候"，关窗这次是"你走的时候"，两者本来就可能不一样。
+    /// 嫌多可以用快照上的删除按钮单独删掉。
+    /// </summary>
+    public void SaveSnapshotOnClose()
+    {
+        if (Rows.Count == 0) return;
+        try
+        {
+            var snapshot = Rows.ToList();          // 先拷一份，避免写入期间集合被 UI 改
+            var sessionId = Guid.NewGuid().ToString("N");
+            var now = DateTime.Now;
+            _db.InsertSnapshotAsync(sessionId, _symbol, now, snapshot).GetAwaiter().GetResult();
+            _db.CleanOldSnapshotsAsync().GetAwaiter().GetResult();
+        }
+        catch { /* 存不上就算了，别让关窗报错 */ }
+    }
+
     [RelayCommand]
     private async Task DeleteSnapshot(string? sessionId)
     {

@@ -26,9 +26,11 @@
                     <Button Content="添加" Width="50" Height="26" Margin="4,0,0,0" FontSize="11" Command="{Binding AddSymbolCommand}"/>
                 </StackPanel>
                 <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button Content="📊 历史" FontSize="10" Padding="4,2" Margin="0,0,4,0" Command="{Binding OpenHistoryCommand}"/>
-                    <Button Content="📈 分析" FontSize="10" Padding="4,2" Margin="0,0,4,0" Command="{Binding OpenCoinAnalysisCommand}"/>
-                    <Button Content="⚙ 设置" FontSize="10" Padding="4,2" Margin="0,0,4,0" Command="{Binding OpenSettingsCommand}"/>
+                    <Button Content="历史" FontSize="10" Padding="4,2" Margin="0,0,4,0" Command="{Binding OpenHistoryCommand}"/>
+                    <Button Content="分析" FontSize="10" Padding="4,2" Margin="0,0,4,0" Command="{Binding OpenCoinAnalysisCommand}"/>
+                    <Button Content="成分" FontSize="10" Padding="4,2" Margin="0,0,4,0" Command="{Binding OpenIndexFromInputCommand}"
+                            ToolTip="查询左侧输入框里那个币的指数成分（四家交易所）"/>
+                    <Button Content="设置" FontSize="10" Padding="4,2" Margin="0,0,4,0" Command="{Binding OpenSettingsCommand}"/>
                     <Button FontSize="10" Padding="4,2" Margin="8,0,0,0" Command="{Binding ToggleTopMostCommand}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -130,6 +132,10 @@
                                             <TextBlock Text="{Binding DataContext.CurrentTime, RelativeSource={RelativeSource AncestorType=Window}}" Foreground="#555555" FontSize="10" VerticalAlignment="Center"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Button Content="成分" FontSize="9" Padding="3,1" Margin="0,0,2,0" Cursor="Hand"
+                                                    Command="{Binding DataContext.OpenSlotIndexCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding Symbol}"
+                                                    ToolTip="查看这个币在四家交易所的指数成分"/>
                                             <Button Content="历史" FontSize="9" Padding="3,1" Margin="0,0,2,0" Cursor="Hand"
                                                     Command="{Binding DataContext.OpenSlotHistoryCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding Symbol}"/>
@@ -155,7 +161,7 @@
                                         <ColumnDefinition Width="40"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" HorizontalAlignment="Center">
-                                        <TextBlock FontSize="13" Foreground="{Binding BinancePremium, Converter={StaticResource PremiumColorConverter}, Mode=OneWay}" HorizontalAlignment="Center" Margin="0,0,0,1" Cursor="Hand" MouseLeftButtonDown="Premium_DoubleClick" ToolTip="双击设置点差提醒">
+                                        <TextBlock FontSize="13" Foreground="{Binding BinancePremium, Converter={StaticResource PremiumColorConverter}, Mode=OneWay}" HorizontalAlignment="Center" Margin="0,0,0,1" Cursor="Hand" MouseLeftButtonDown="Premium_DoubleClick" MouseRightButtonDown="Premium_RightClick" Background="Transparent" ToolTip="左键双击：设点差提醒 ｜ 右键单击：看这一家溢价走势 ｜ 右键双击：四家对比">
                                             
                                             <Run Text="{Binding BinancePremiumDisplay, StringFormat={}{0:+0.00;-0.00}%, TargetNullValue=—, Mode=OneWay}" FontWeight="Bold"/>
                                         </TextBlock>
@@ -178,7 +184,7 @@
                                         </TextBlock>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" HorizontalAlignment="Center">
-                                        <TextBlock FontSize="13" Foreground="{Binding BybitPremium, Converter={StaticResource PremiumColorConverter}, Mode=OneWay}" HorizontalAlignment="Center" Margin="0,0,0,1" Cursor="Hand" MouseLeftButtonDown="Premium_DoubleClick" ToolTip="双击设置点差提醒">
+                                        <TextBlock FontSize="13" Foreground="{Binding BybitPremium, Converter={StaticResource PremiumColorConverter}, Mode=OneWay}" HorizontalAlignment="Center" Margin="0,0,0,1" Cursor="Hand" MouseLeftButtonDown="Premium_DoubleClick" MouseRightButtonDown="Premium_RightClick" Background="Transparent" ToolTip="左键双击：设点差提醒 ｜ 右键单击：看这一家溢价走势 ｜ 右键双击：四家对比">
                                             
                                             <Run Text="{Binding BybitPremiumDisplay, StringFormat={}{0:+0.00;-0.00}%, TargetNullValue=—, Mode=OneWay}" FontWeight="Bold"/>
                                         </TextBlock>
@@ -201,7 +207,7 @@
                                         </TextBlock>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" HorizontalAlignment="Center">
-                                        <TextBlock FontSize="13" Foreground="{Binding OkxPremium, Converter={StaticResource PremiumColorConverter}, Mode=OneWay}" HorizontalAlignment="Center" Margin="0,0,0,1" Cursor="Hand" MouseLeftButtonDown="Premium_DoubleClick" ToolTip="双击设置点差提醒">
+                                        <TextBlock FontSize="13" Foreground="{Binding OkxPremium, Converter={StaticResource PremiumColorConverter}, Mode=OneWay}" HorizontalAlignment="Center" Margin="0,0,0,1" Cursor="Hand" MouseLeftButtonDown="Premium_DoubleClick" MouseRightButtonDown="Premium_RightClick" Background="Transparent" ToolTip="左键双击：设点差提醒 ｜ 右键单击：看这一家溢价走势 ｜ 右键双击：四家对比">
                                             
                                             <Run Text="{Binding OkxPremiumDisplay, StringFormat={}{0:+0.00;-0.00}%, TargetNullValue=—, Mode=OneWay}" FontWeight="Bold"/>
                                         </TextBlock>
@@ -224,7 +230,7 @@
                                         </TextBlock>
                                     </StackPanel>
                                     <StackPanel Grid.Column="3" HorizontalAlignment="Center">
-                                        <TextBlock FontSize="13" Foreground="{Binding KucoinPremium, Converter={StaticResource PremiumColorConverter}, Mode=OneWay}" HorizontalAlignment="Center" Margin="0,0,0,1" Cursor="Hand" MouseLeftButtonDown="Premium_DoubleClick" ToolTip="双击设置点差提醒">
+                                        <TextBlock FontSize="13" Foreground="{Binding KucoinPremium, Converter={StaticResource PremiumColorConverter}, Mode=OneWay}" HorizontalAlignment="Center" Margin="0,0,0,1" Cursor="Hand" MouseLeftButtonDown="Premium_DoubleClick" MouseRightButtonDown="Premium_RightClick" Background="Transparent" ToolTip="左键双击：设点差提醒 ｜ 右键单击：看这一家溢价走势 ｜ 右键双击：四家对比">
                                             
                                             <Run Text="{Binding KucoinPremiumDisplay, StringFormat={}{0:+0.00;-0.00}%, TargetNullValue=—, Mode=OneWay}" FontWeight="Bold"/>
                                         </TextBlock>
@@ -354,6 +360,9 @@
                                                        Margin="6,0,0,0" VerticalAlignment="Center"
                                                        ToolTip="{Binding ChainFlowTip}"
                                                        Foreground="{Binding ChainFlowColor, Converter={StaticResource StringToBrush}}"/>
+                                            <TextBlock Text="含做市" FontSize="9" Foreground="#AAAAAA"
+                                                       Margin="3,0,0,0" VerticalAlignment="Center"
+                                                       ToolTip="口径：热钱包 + 做市商的进出。归集/跨所、散户充值不计入"/>
                                             <TextBlock Text="{Binding ChainBigText}" FontSize="10" Foreground="#888888"
                                                        Margin="8,0,0,0" VerticalAlignment="Center"/>
                                         </StackPanel>

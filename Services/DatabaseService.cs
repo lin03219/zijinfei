@@ -67,6 +67,7 @@ public partial class DatabaseService
             try { conn.Execute("ALTER TABLE CoinDetailSnapshots ADD COLUMN OiLongShort TEXT"); } catch { }
             InitializeMonitorTables();
             InitializeChainTables();       // 链上大额明细（ChainTransferEvents）
+            InitializeIndexTables();       // 指数成分快照（IndexConstituentSnapshots）
     }
 
     public async Task SaveSettlementRecordsAsync(List<SettlementRecord> records)

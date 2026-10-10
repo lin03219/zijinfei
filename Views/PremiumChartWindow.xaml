@@ -1,0 +1,39 @@
+<Window x:Class="FundingRateMonitor.Views.PremiumChartWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="溢价走势" Height="560" Width="900"
+        MinHeight="300" MinWidth="520"
+        WindowStartupLocation="CenterOwner"
+        Background="#F0F0F0" Foreground="#1A1A1A">
+
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- 顶栏：币种 · 模式 | 时刻 · 复位 -->
+        <Grid Grid.Row="0" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <TextBlock x:Name="TitleText" FontSize="14" FontWeight="Bold"
+                           Foreground="#1E90FF" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ModeText" FontSize="11" Foreground="#8A9099"
+                           Margin="10,1,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <CheckBox x:Name="SmoothChk" Content="平滑" FontSize="11" VerticalAlignment="Center"
+                          Cursor="Hand" ToolTip="把秒级抖动做 15 秒滑动平均：曲线干净好读，代价是插针会被钝化"/>
+                <TextBlock x:Name="TimeText" FontSize="12" FontFamily="Consolas" Margin="14,0,0,0"
+                           Foreground="#5F5E5A" VerticalAlignment="Center" MinWidth="76" TextAlignment="Right"/>
+                <Button x:Name="ResetBtn" Content="⤾ 复位" FontSize="11" Padding="9,2" Margin="12,0,0,0"
+                        Cursor="Hand" ToolTip="把缩放拉回全部数据（也可以双击图）"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- 图表区：每个交易所一块，上下竖排 -->
+        <Border Grid.Row="1" Background="#FFFFFF" CornerRadius="8"
+                BorderBrush="#E3E5E9" BorderThickness="1" Padding="3">
+            <Grid x:Name="ChartHost"/>
+        </Border>
+    </Grid>
+</Window>

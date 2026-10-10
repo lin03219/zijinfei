@@ -37,17 +37,17 @@ public partial class SettingsWindow : Window
         }
     }
 
-    /// <summary>联网重抓交易所地址表（eth-labels 公开源，免密钥）</summary>
+    /// <summary>联网重抓交易所地址表（eth-labels 开源数据集的 GitHub 源，免密钥，合并式更新）</summary>
     private async void RefreshLabels_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not System.Windows.Controls.Button btn) return;
         btn.IsEnabled = false;
-        LabelHint.Text = "正在抓取…（约 30 秒）";
+        LabelHint.Text = "正在下载地址表（约 12MB，只占内存不落盘）…";
         try
         {
             var svc = new Services.ChainMonitorService(new Models.AppConfig(), null);
             var n = await svc.RefreshLabelTableAsync();
-            LabelHint.Text = n > 0 ? $"已更新 {n:N0} 个地址" : "抓取失败，请检查网络";
+            LabelHint.Text = n > 0 ? $"更新完成：新增 {n:N0} 个地址" : "无新增（或下载失败），已保持原表";
         }
         catch (System.Exception ex)
         {

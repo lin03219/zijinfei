@@ -165,7 +165,8 @@ public partial class CoinSlot : ObservableObject
         {
             var v = Math.Abs(ChainNetFlow);
             if (v < 1) return "—";
-            return (ChainNetFlow >= 0 ? "净流入交易所 " : "净流出交易所 ")
+            // ↓ = 币净流入交易所（抛压）、↑ = 净流出 —— 与监控窗口、矩阵统一（2026-09-30）
+            return (ChainNetFlow >= 0 ? "↓ 净流入 " : "↑ 净流出 ")
                  + ChainSymbolState.FormatMoney(v);
         }
     }
@@ -192,8 +193,8 @@ public partial class CoinSlot : ObservableObject
         get
         {
             if (!string.IsNullOrEmpty(ChainNote)) return ChainNote;
-            if (ChainBigCount > 0) return $"大额 {ChainBigCount} 笔 · 已收 {ChainRawCount} 笔";
-            if (ChainRawCount > 0) return $"暂无大额 · 已收 {ChainRawCount} 笔";
+            if (ChainBigCount > 0) return $"大额 {ChainBigCount} 笔 / 共 {ChainRawCount} 笔";
+            if (ChainRawCount > 0) return $"暂无大额 / 共 {ChainRawCount} 笔";
             return "监控中，暂未收到转账";
         }
     }

@@ -212,11 +212,12 @@ public class AlertEngine
     {
         try
         {
-            var path = System.IO.Path.Combine(
-                System.AppDomain.CurrentDomain.BaseDirectory, "alert.wav");
-            if (System.IO.File.Exists(path))
+            // 优先程序目录的 alert.wav，没有就用 exe 内嵌的那份
+            using var s = AppResources.Open("alert.wav");
+            if (s != null)
             {
-                using var player = new SoundPlayer(path);
+                using var player = new SoundPlayer(s);
+                player.Load();   // 先同步读进内存，这样流关掉后还能播
                 player.Play();
             }
             else

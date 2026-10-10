@@ -4,8 +4,8 @@
         xmlns:conv="clr-namespace:FundingRateMonitor.Converters"
         xmlns:models="clr-namespace:FundingRateMonitor.Models"
         xmlns:vm="clr-namespace:FundingRateMonitor.ViewModels"
-        Title="链上大额转账监控" Height="580" Width="760"
-        MinHeight="440" MinWidth="700"
+        Title="链上大额转账监控" Height="520" Width="620"
+        MinHeight="420" MinWidth="560"
         WindowStartupLocation="CenterOwner"
         Background="#F0F0F0">
     <Window.Resources>
@@ -62,24 +62,32 @@
                                 <TextBlock Text="{Binding ActiveChainsText}" FontSize="10" Foreground="#999999"
                                            HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" MaxWidth="150"/>
                             </Grid>
-                            <TextBlock Text="{Binding MainNetText}" FontSize="13" FontWeight="Bold" Margin="0,4,0,0"
-                                       Foreground="{Binding MainNetColor, Converter={StaticResource StrToBrush}}"/>
-                            <TextBlock Text="{Binding MainNetAllText}" FontSize="11" FontWeight="Bold" Margin="0,1,0,0"
-                                       ToolTip="做市商把货打进交易所同样是卖压，这一行把它一起算进去"
+                            <TextBlock Text="{Binding MainNetAllText}" FontSize="13" FontWeight="Bold" Margin="0,4,0,0"
+                                       ToolTip="热钱包 + 做市商一起算 —— 首页坑位用的就是这个数，两边口径一致"
                                        Foreground="{Binding MainNetAllColor, Converter={StaticResource StrToBrush}}"/>
-                            <WrapPanel Margin="0,2,0,0">
+                            <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                                <TextBlock Text="{Binding MainNetText}" FontSize="11"
+                                           ToolTip="只算交易所自己热钱包的进出，不含做市商"
+                                           Foreground="{Binding MainNetColor, Converter={StaticResource StrToBrush}}"/>
+                                <TextBlock Text="热钱包" FontSize="9" Foreground="#AAAAAA"
+                                           Margin="4,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <!-- 归集/跨所/做市三项全空时整行隐藏（多数币长期为空，不占版面） -->
+                            <WrapPanel Margin="0,2,0,0"
+                                       Visibility="{Binding HasSubFlows, Converter={StaticResource BoolToVis}}">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
                                     <TextBlock Text="归集 " FontSize="10" Foreground="#888888"/>
                                     <TextBlock Text="{Binding AggText}" FontSize="10" Foreground="#BA7517"/>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
-                                    <TextBlock Text="做市 " FontSize="10" Foreground="#888888"/>
-                                    <TextBlock Text="{Binding MmText}" FontSize="10"
-                                               Foreground="{Binding MmColor, Converter={StaticResource StrToBrush}}"/>
+                                    <TextBlock Text="跨所 " FontSize="10" Foreground="#888888"/>
+                                    <TextBlock Text="{Binding CrossText}" FontSize="10" Foreground="#534AB7"/>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
-                                    <TextBlock Text="充值 " FontSize="10" Foreground="#888888"/>
-                                    <TextBlock Text="{Binding DepositText}" FontSize="10" Foreground="#AAAAAA"/>
+                                    <TextBlock Text="做市 " FontSize="10" Foreground="#888888"/>
+                                    <TextBlock Text="{Binding MmText}" FontSize="10"
+                                               ToolTip="做市商与交易所之间的进出：进 = 打进交易所备货（红），出 = 交易所提给做市商（绿）"
+                                               Foreground="{Binding MmColor, Converter={StaticResource StrToBrush}}"/>
                                 </StackPanel>
                             </WrapPanel>
                             <TextBlock Text="{Binding BigCountText}" FontSize="9" Foreground="#BBBBBB" Margin="0,1,0,0"/>
@@ -141,11 +149,11 @@
                     </Border>
                 </StackPanel>
 
-                <!-- 资金流向矩阵：流入/流出只算「热钱包 + 归集」；做市商、散户充值各自单列 -->
+                <!-- 资金流向矩阵：流入/流出只算「热钱包 + 归集」；做市商单列 -->
                 <Border Background="#F7F7F7" CornerRadius="4" Padding="8,4" Margin="0,6,0,0"
                         HorizontalAlignment="Left">
                     <StackPanel>
-                        <Grid Margin="0,0,0,2" Width="650" HorizontalAlignment="Left">
+                        <Grid Margin="0,0,0,2" Width="530" HorizontalAlignment="Left">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="64"/>
                                 <ColumnDefinition Width="76"/>
@@ -154,27 +162,25 @@
                                 <ColumnDefinition Width="74"/>
                                 <ColumnDefinition Width="74"/>
                                 <ColumnDefinition Width="84"/>
-                                <ColumnDefinition Width="120"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="交易所" FontSize="10" Foreground="#999999"/>
                             <TextBlock Grid.Column="1" Text="流入(热)" FontSize="10" Foreground="#999999" HorizontalAlignment="Right"/>
                             <TextBlock Grid.Column="2" Text="流出(热)" FontSize="10" Foreground="#999999" HorizontalAlignment="Right"/>
-                            <TextBlock Grid.Column="3" Text="归集" FontSize="10" Foreground="#999999" HorizontalAlignment="Right"/>
+                            <TextBlock Grid.Column="3" Text="归集" FontSize="10" Foreground="#999999" HorizontalAlignment="Right"
+                                       ToolTip="交易所把散落地址的币收拢到主钱包。跨所调拨没有单一交易所归属，不在这行统计"/>
                             <TextBlock Grid.Column="4" Text="做市商" FontSize="10" Foreground="#999999" HorizontalAlignment="Right"
-                                       ToolTip="↑ = 做市商把币打进交易所（红字，备货），↓ = 交易所提给做市商（绿字）"/>
+                                       ToolTip="↓ = 做市商把币打进交易所（红字，备货），↑ = 交易所提给做市商（绿字）"/>
                             <TextBlock Grid.Column="5" Text="净额" FontSize="10" Foreground="#999999" HorizontalAlignment="Right"
-                                       ToolTip="↑ = 币进交易所（红字），↓ = 币出交易所（绿字）。只算交易所热钱包进出，不含散户充值与做市商"/>
+                                       ToolTip="↓ = 币净流入交易所（红字，抛压），↑ = 净流出（绿字）。只算交易所热钱包进出，不含散户充值与做市商"/>
                             <TextBlock Grid.Column="6" Text="含做市" FontSize="10" Foreground="#999999" HorizontalAlignment="Right"
                                        ToolTip="热钱包 + 做市商一起算。做市商备货也是卖压，单看热钱包会低估"/>
-                            <TextBlock Grid.Column="7" Text="散户充值" FontSize="10" Foreground="#C8C8C8"
-                                       HorizontalAlignment="Right" Margin="10,0,0,0"/>
                         </Grid>
                         <!-- 上限 + 滚动兜底：交易所再多也不会把下面的流水区挤掉 -->
                         <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto">
                         <ItemsControl ItemsSource="{Binding FlowRows}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type models:ExchangeFlowRow}">
-                                    <Grid Height="22" Width="650" HorizontalAlignment="Left">
+                                    <Grid Height="22" Width="530" HorizontalAlignment="Left">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="64"/>
                                             <ColumnDefinition Width="76"/>
@@ -183,7 +189,6 @@
                                             <ColumnDefinition Width="74"/>
                                             <ColumnDefinition Width="74"/>
                                             <ColumnDefinition Width="84"/>
-                                            <ColumnDefinition Width="120"/>
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="11" FontWeight="Bold"
                                                    Foreground="#333333" VerticalAlignment="Center"
@@ -204,9 +209,6 @@
                                         <TextBlock Grid.Column="6" Text="{Binding NetAllText}" FontSize="11" FontWeight="Bold"
                                                    Foreground="{Binding NetAllColor, Converter={StaticResource StrToBrush}}"
                                                    HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="7" Text="{Binding DepositText}" FontSize="10"
-                                                   Foreground="#C0C0C0" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                   Margin="10,0,0,0"/>
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>

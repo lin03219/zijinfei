@@ -142,8 +142,11 @@ public sealed class ChainTransferEvent
     public decimal Amount { get; init; }
     public decimal UsdValue { get; init; }
     public TransferDirection Direction { get; init; } = TransferDirection.Normal;
-    public string FromLabel { get; init; } = "";
-    public string ToLabel { get; init; } = "";
+    // 品牌标签用 set 而非 init：库里存的是**落库那一刻**的判定结果，那时标签表
+    // 可能还没收录该地址，于是写死了兜底词。窗口恢复历史时要用当前表刷一遍
+    // （见 ChainMonitorService.RelabelFromTable），只补不覆盖。
+    public string FromLabel { get; set; } = "";
+    public string ToLabel { get; set; } = "";
     public string TxHash { get; init; } = "";
     public ulong BlockNumber { get; init; }
     /// <summary>这条是加币时回溯补进来的（时刻按出块速度估算）</summary>
@@ -269,7 +272,9 @@ public partial class ChainSymbolState : ObservableObject
     [NotifyPropertyChangedFor(nameof(BigCountText))]
     private int _bigCount;
 
-    [ObservableProperty] private int _totalCount;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BigCountText))]
+    private int _totalCount;
     [ObservableProperty] private DateTime? _lastBigAt;
     [ObservableProperty] private string _activeChainsText = "";
 
@@ -295,7 +300,7 @@ public partial class ChainSymbolState : ObservableObject
 
     public string NetFlowArrow => NetExchangeFlow switch { > 1 => "↓", < -1 => "↑", _ => "" };
 
-    public string BigCountText => BigCount > 0 ? $"大额 {BigCount} 笔 · 共 {TotalCount} 笔" : $"共 {TotalCount} 笔";
+    public string BigCountText => BigCount > 0 ? $"大额 {BigCount} 笔 / 共 {TotalCount} 笔" : $"共 {TotalCount} 笔";
 
     public void NoteChain(string chainKey)
     {
@@ -324,18 +329,28 @@ public partial class ChainSymbolState : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AggText))]
+    [NotifyPropertyChangedFor(nameof(HasSubFlows))]
     private decimal _aggFlow;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AggText))]
     private int _aggCount;
 
+    // 跨所调拨：与归集同类（都是交易所内部/之间搬动，不产生净方向），但语义不同。
+    // 原来两者一起累加进 AggFlow → 界面上「归集 $98.9万」其实掺着跨所（2026-09-30 拆开）。
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DepositText))]
+    [NotifyPropertyChangedFor(nameof(CrossText))]
+    [NotifyPropertyChangedFor(nameof(HasSubFlows))]
+    private decimal _crossFlow;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CrossText))]
+    private int _crossCount;
+
+    [ObservableProperty]
     private decimal _depositFlow;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DepositText))]
     private int _depositCount;
 
     // 做市商动作：单独一类。做市商给交易所打币 = 备货（可能转手砸盘），
@@ -345,6 +360,7 @@ public partial class ChainSymbolState : ObservableObject
     [NotifyPropertyChangedFor(nameof(MmColor))]
     [NotifyPropertyChangedFor(nameof(MainNetAllText))]
     [NotifyPropertyChangedFor(nameof(MainNetAllColor))]
+    [NotifyPropertyChangedFor(nameof(HasSubFlows))]
     private decimal _mmInFlow;
 
     [ObservableProperty]
@@ -352,6 +368,7 @@ public partial class ChainSymbolState : ObservableObject
     [NotifyPropertyChangedFor(nameof(MmColor))]
     [NotifyPropertyChangedFor(nameof(MainNetAllText))]
     [NotifyPropertyChangedFor(nameof(MainNetAllColor))]
+    [NotifyPropertyChangedFor(nameof(HasSubFlows))]
     private decimal _mmOutFlow;
 
     [ObservableProperty]
@@ -384,15 +401,22 @@ public partial class ChainSymbolState : ObservableObject
         {
             var v = Math.Abs(MainNetAll);
             if (v < 1) return "含做市商 —";
-            return "含做市商 " + (MainNetAll >= 0 ? "净流入 " : "净流出 ") + Money(v);
+            // ↓ = 币净流入交易所（与首页坑位、矩阵统一，2026-09-30）
+            return (MainNetAll >= 0 ? "↓ 含做市商 " : "↑ 含做市商 ") + Money(v);
         }
     }
     public string MainNetAllColor => MainNetAll switch { > 1 => "#E24B4A", < -1 => "#639922", _ => "#AAAAAA" };
     public string AggText => AggFlow < 1 ? "—" : Money(AggFlow) + $" /{AggCount}笔";
-    public string DepositText => DepositFlow < 1 ? "—" : Money(DepositFlow) + $" /{DepositCount}笔";
+    public string CrossText => CrossFlow < 1 ? "—" : Money(CrossFlow) + $" /{CrossCount}笔";
+
+    /// <summary>归集 / 跨所 / 做市三项是否至少一项有值。
+    /// 全空时卡片那一行整行隐藏 —— 这三项在多数币上长期为空，白占两行版面（2026-09-30）。</summary>
+    public bool HasSubFlows => AggFlow >= 1 || CrossFlow >= 1 || MmVolume >= 1;
     public decimal MmVolume => MmInFlow + MmOutFlow;
+    /// <summary>做市商：**进 / 出分开给**。原来只给合计（进+出）配一个箭头，
+    /// 那个合计看着像净额，实际把进和出都算了 —— 最容易误读的一处（2026-09-30 改）。</summary>
     public string MmText => MmVolume < 1 ? "—"
-        : (MmInFlow >= MmOutFlow ? "↑ " : "↓ ") + Money(MmVolume) + $" /{MmCount}笔";
+        : $"进 {Money(MmInFlow)} / 出 {Money(MmOutFlow)} /{MmCount}笔";
     /// <summary>做市商汇总的方向色：入 = 红、出 = 绿</summary>
     public string MmColor => MmVolume < 1 ? "#AAAAAA" : (MmInFlow >= MmOutFlow ? "#E24B4A" : "#639922");
 
@@ -458,7 +482,7 @@ public partial class ChainSymbolState : ObservableObject
                 if (brand.Length > 0) { var r = FlowOf(brand); r.Agg += e.UsdValue; r.AggCount++; }
                 break;
             case TransferCategory.CrossExchange:
-                AggFlow += e.UsdValue; AggCount++;
+                CrossFlow += e.UsdValue; CrossCount++;
                 break;
             case TransferCategory.MarketMakerAction:
                 // 单列统计，同时按交易所拆开 —— 做市商在给谁家调库存
@@ -475,10 +499,10 @@ public partial class ChainSymbolState : ObservableObject
                 MmCount++;
                 break;
             case TransferCategory.Deposit:
+                // 界面已不再单列这一档（它是散户噪音、本就不计入净额），
+                // 但保留累加，以便"关掉只算热钱包"时仍能计进流入。
                 DepositFlow += e.UsdValue; DepositCount++;
-                // 关掉"只统计热钱包/归集"时，散户充值也计进流入（更接近全部资金动向）
                 if (!hotOnly) HotInFlow += e.UsdValue;
-                if (brand.Length > 0) FlowOf(brand).Deposit += e.UsdValue;
                 break;
         }
 
@@ -493,6 +517,7 @@ public partial class ChainSymbolState : ObservableObject
     {
         NetExchangeFlow = 0; BigCount = 0; TotalCount = 0; LastBigAt = null;
         HotInFlow = 0; HotOutFlow = 0; AggFlow = 0; AggCount = 0;
+        CrossFlow = 0; CrossCount = 0;
         DepositFlow = 0; DepositCount = 0;
         MmInFlow = 0; MmOutFlow = 0; MmCount = 0;
         Flows.Clear();
@@ -535,8 +560,9 @@ public partial class ExchangeFlowRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(AggText))]
     private int _aggCount;
 
+    // 矩阵界面已不再显示这一列（散户充值属噪音），但 ChainMonitorViewModel 的聚合仍按列取值，
+    // 保留字段避免断链（2026-09-30）。
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DepositText))]
     private decimal _deposit;
 
     [ObservableProperty]
@@ -565,24 +591,25 @@ public partial class ExchangeFlowRow : ObservableObject
     public string HotInText => HotIn < 1 ? "—" : ChainSymbolState.MoneyOf(HotIn);
     public string HotOutText => HotOut < 1 ? "—" : ChainSymbolState.MoneyOf(HotOut);
     public string AggText => Agg < 1 ? "—" : ChainSymbolState.MoneyOf(Agg) + (AggCount > 1 ? $" /{AggCount}笔" : "");
-    public string DepositText => Deposit < 1 ? "—" : ChainSymbolState.MoneyOf(Deposit);
 
-    // 矩阵三列统一：↑ = 币进交易所，↓ = 币出交易所（箭头 + 颜色一起看）。
-    // 做市商这里：↑ = 做市商把币打进交易所（红，备货），↓ = 交易所提给做市商（绿）。
+    // 矩阵三列统一：**↓ = 币净流入交易所（红，抛压）· ↑ = 净流出（绿）**，
+    // 与首页坑位、上方卡片完全一致。
+    // 做市商这里：↓ = 做市商把币打进交易所（红，备货），↑ = 交易所提给做市商（绿）。
+    // （2026-09-30 改：原来矩阵用 ↑ 表示流入、卡片用 ↓，两处方向相反，最容易看反。）
     public string MmText => MmVolume < 1 ? "—"
-        : (MmIn >= MmOut ? "↑ " : "↓ ") + ChainSymbolState.MoneyOf(MmVolume);
+        : (MmIn >= MmOut ? "↓ " : "↑ ") + ChainSymbolState.MoneyOf(MmVolume);
     public string MmColor => MmVolume < 1 ? "#AAAAAA" : (MmIn >= MmOut ? "#E24B4A" : "#639922");
     public string MmTip => MmVolume < 1 ? ""
         : $"做市商进出该交易所合计 {ChainSymbolState.MoneyOf(MmVolume)}（打进交易所 {ChainSymbolState.MoneyOf(MmIn)} / 交易所提出 {ChainSymbolState.MoneyOf(MmOut)}）";
 
-    /// <summary>净额（只算热钱包）：↑ = 净流入交易所</summary>
+    /// <summary>净额（只算热钱包）：↓ = 净流入交易所</summary>
     public string NetText => Math.Abs(Net) < 1 ? "—"
-        : (Net > 0 ? "↑ " : "↓ ") + ChainSymbolState.MoneyOf(Math.Abs(Net));
+        : (Net > 0 ? "↓ " : "↑ ") + ChainSymbolState.MoneyOf(Math.Abs(Net));
     public string NetColor => Net switch { > 1 => "#E24B4A", < -1 => "#639922", _ => "#AAAAAA" };
 
-    /// <summary>净额（热钱包 + 做市商）：↑ = 净流入交易所</summary>
+    /// <summary>净额（热钱包 + 做市商）：↓ = 净流入交易所</summary>
     public string NetAllText => Math.Abs(NetAll) < 1 ? "—"
-        : (NetAll > 0 ? "↑ " : "↓ ") + ChainSymbolState.MoneyOf(Math.Abs(NetAll));
+        : (NetAll > 0 ? "↓ " : "↑ ") + ChainSymbolState.MoneyOf(Math.Abs(NetAll));
     public string NetAllColor => NetAll switch { > 1 => "#E24B4A", < -1 => "#639922", _ => "#AAAAAA" };
 }
 

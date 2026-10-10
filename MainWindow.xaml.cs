@@ -12,6 +12,14 @@ namespace FundingRateMonitor;
 public partial class MainWindow : Window
 {
     private AppConfig _config = null!;
+    private ExchangeManager _exchangeManager = null!;
+
+    // 右键溢价数字：单击 = 看这一家，双击 = 四家对比。
+    // WPF 里双击必然先来一次单击，所以用 250ms 延迟判定（老板选了这套方案）。
+    private DispatcherTimer? _premTimer;
+    private CoinSlot? _premSlot;
+    private string? _premEx;
+
     public MainWindow()
     {
         _config = ConfigService.Load();
@@ -20,6 +28,7 @@ public partial class MainWindow : Window
             AppDomain.CurrentDomain.BaseDirectory, "fundingrate.db"));
         var alertEngine = new AlertEngine(config.AlertRules);
         var exchangeManager = new ExchangeManager(config, alertEngine, config.MaxRateRows);
+        _exchangeManager = exchangeManager;
 
         var vm = new MainViewModel(config, exchangeManager, db);
         DataContext = vm;
@@ -126,6 +135,72 @@ public partial class MainWindow : Window
         {
             new Views.PremiumAlertWindow(slot) { Owner = this }.ShowDialog();
         }
+    }
+
+    /// <summary>
+    /// 右键点溢价数字：单击 = 只看这一家的溢价走势，双击 = 四家竖排对比。
+    ///
+    /// WPF 里双击**必定**先触发一次单击事件，不隔开的话两个窗口会一起弹出来。
+    /// 所以这里压 250ms：这期间又来一次右键就是双击，否则按单击算。老板定的 A 方案。
+    /// </summary>
+    private void Premium_RightClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        e.Handled = true;   // 别冒泡到头栏去开币种详情
+        if (sender is not FrameworkElement el || el.DataContext is not Models.CoinSlot slot) return;
+        var ex = ExchangeOf(el);
+
+        if (_premTimer != null)
+        {
+            // 第二次 → 双击 → 四家对比
+            _premTimer.Stop();
+            _premTimer = null;
+            _premSlot = null;
+            OpenPremiumChart(slot, null);
+            return;
+        }
+
+        _premSlot = slot;
+        _premEx = ex;
+        _premTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _premTimer.Tick += (_, _) =>
+        {
+            _premTimer?.Stop();
+            _premTimer = null;
+            var s = _premSlot;
+            _premSlot = null;
+            if (s != null) OpenPremiumChart(s, _premEx);   // 单击 → 只看这一家
+        };
+        _premTimer.Start();
+    }
+
+    private void OpenPremiumChart(Models.CoinSlot slot, string? exchange)
+    {
+        try
+        {
+            new Views.PremiumChartWindow(_exchangeManager.PremiumHistory, slot.Symbol, exchange)
+            {
+                Owner = this
+            }.Show();
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// 这个溢价数字是哪一家 —— 同一列里那个表头 TextBlock 上挂着 Tag（币安 / BIT / OK / KU）。
+    /// 直接读 Tag 而不是数第几列，免得以后调整布局就错位。
+    /// </summary>
+    private static string? ExchangeOf(FrameworkElement el)
+    {
+        if (el.Parent is Panel panel)
+        {
+            foreach (var child in panel.Children)
+            {
+                if (ReferenceEquals(child, el)) continue;
+                if (child is FrameworkElement fe && fe.Tag is string tag && tag.Length > 0)
+                    return tag;
+            }
+        }
+        return null;
     }
 
     private void ExchangeHeader_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)

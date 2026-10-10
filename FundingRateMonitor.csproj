@@ -4,7 +4,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
-    <Version>1.2.5</Version>
+    <Version>1.7.13</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
   </PropertyGroup>
@@ -22,15 +22,12 @@
         <None Update="appsettings.json">
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </None>
-    <None Update="alert.wav">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="chain_overrides.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="chain_labels.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
+    <!-- 这三个改成「嵌入资源」：打进 exe，分发给别人时只给一个 exe 就能跑。
+         程序读取时会「优先用程序目录的同名文件，没有才用内嵌的」——
+         所以以后想换地址表/提示音，把新文件放在 exe 旁边即可，不用重新编译。 -->
+    <EmbeddedResource Include="alert.wav" />
+    <EmbeddedResource Include="chain_overrides.json" />
+    <EmbeddedResource Include="chain_labels.json" />
   </ItemGroup>
 </Project>
 

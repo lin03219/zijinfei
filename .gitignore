@@ -20,9 +20,25 @@ obj/
 # 发布产物
 publish/
 publish-single/
+publish-chain/
+release/
+dist/
 *.zip
 _test.txt
 _preview_index.*
 
 # 工具目录
 .codex/
+
+# WorkBuddy 工作区（记忆/备份，不进库）
+.workbuddy/
+
+# 预览 / 临时 / 调试文件（下划线开头）
+_preview_*
+_debug_*
+_bybit_docs.html
+_docs_tmp.html
+*.png
+chain_debug.log
+chain_window.json
+main_window.json

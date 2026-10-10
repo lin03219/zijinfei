@@ -14,5 +14,8 @@ public partial class App : Application
         Resources.Add("DirectionColorConverter", new DirectionColorConverter());
         Resources.Add("PremiumColorConverter", new PremiumColorConverter());
         Resources.Add("StringToBrush", new StringToBrushConverter());
+        Resources.Add("StrEqToVis", new StringEqualsToVisibilityConverter());
+        Resources.Add("ChangeColor", new ChangeColorConverter());
+        Resources.Add("PctW", new PercentWidthConverter());
     }
 }

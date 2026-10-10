@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Text.Json;
+using FundingRateMonitor.Models;
 
 namespace FundingRateMonitor.Services;
 
@@ -162,16 +163,33 @@ public static class CoinGeckoService
             using var detailDoc = JsonDocument.Parse(detailJson);
             var root = detailDoc.RootElement;
 
-            // 价格
+            // 价格与供应量
             if (root.TryGetProperty("market_data", out var market))
             {
                 if (market.TryGetProperty("current_price", out var cp) && cp.TryGetProperty("usd", out var usd))
                     result.PriceUsd = usd.GetDouble();
                 if (market.TryGetProperty("price_change_percentage_24h", out var chg))
                     result.Change24h = chg.GetDouble();
+
+                // 供应量：持有窗口用；与链无关，任何链拿不到时它照样有值
+                var sup = new SupplyInfo();
+                if (root.TryGetProperty("symbol", out var smb) && smb.ValueKind == JsonValueKind.String)
+                    sup.Symbol = (smb.GetString() ?? "").ToUpperInvariant();
+                if (market.TryGetProperty("market_cap", out var mc) && mc.TryGetProperty("usd", out var mcu))
+                    sup.MarketCap = mcu.GetDouble();
+                if (market.TryGetProperty("fully_diluted_valuation", out var fd) && fd.TryGetProperty("usd", out var fdu))
+                    sup.Fdv = fdu.GetDouble();
+                if (market.TryGetProperty("circulating_supply", out var cs) && cs.ValueKind == JsonValueKind.Number)
+                    sup.Circulating = cs.GetDouble();
+                if (market.TryGetProperty("total_supply", out var tsp) && tsp.ValueKind == JsonValueKind.Number)
+                    sup.Total = tsp.GetDouble();
+                if (market.TryGetProperty("max_supply", out var mx) && mx.ValueKind == JsonValueKind.Number)
+                    sup.Max = mx.GetDouble();
+                result.Supply = sup;
             }
 
             // platforms
+            var knownAddrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (root.TryGetProperty("platforms", out var platforms))
             {
                 foreach (var chain in platforms.EnumerateObject())
@@ -180,6 +198,7 @@ public static class CoinGeckoService
                     if (string.IsNullOrWhiteSpace(chain.Name)) { result.IsNativeCoin = true; continue; }
                     var addr = chain.Value.GetString();
                     if (string.IsNullOrWhiteSpace(addr)) continue;
+                    knownAddrs.Add(addr);
 
                     var chainName = chain.Name;
                     var displayName = ChainDisplayName(chainName);
@@ -207,12 +226,84 @@ public static class CoinGeckoService
                     }
                 }
             }
+
+            // links.blockchain_site —— 项目方登记的官方区块链浏览器。
+            // 用途：本程序盯不住的币（原生币 / 非 EVM 链）至少能给出「去哪看」的出口，
+            // 而不是只甩一句「不支持」。
+            //
+            // 必须过滤，实测 CoinGecko 的登记里混着脏数据：
+            //   STEEM 的 blockchain_site 第二条是 explorer.energi.network/token/0x18Cd… —— 毫无关系。
+            //   ① 有合约的币 → 只保留 URL 里含已知合约地址的（UNI 的 8 条正好逐条对得上）
+            //   ② 无合约的币（原生币）→ 丢弃任何含 EVM 地址的链接（原生币不可能有 EVM 合约）
+            if (root.TryGetProperty("links", out var linksEl) &&
+                linksEl.TryGetProperty("blockchain_site", out var sites) &&
+                sites.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in sites.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.String) continue;
+                    var url = (item.GetString() ?? "").Trim();
+                    if (url.Length == 0) continue;
+                    if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    var low = url.ToLowerInvariant();
+                    if (knownAddrs.Count > 0)
+                    {
+                        if (!knownAddrs.Any(a => low.Contains(a.ToLowerInvariant()))) continue;
+                    }
+                    else if (System.Text.RegularExpressions.Regex.IsMatch(low, "0x[0-9a-f]{40}"))
+                    {
+                        continue;
+                    }
+
+                    var siteName = SiteDisplayName(url);
+                    if (result.OfficialSites.Any(x => x.Name.Equals(siteName, StringComparison.OrdinalIgnoreCase)))
+                        continue;   // 同一家浏览器只留一条
+                    result.OfficialSites.Add(new OfficialSite { Name = siteName, Url = url });
+                }
+            }
         }
         catch (HttpRequestException) { result.Error = "网络错误，请稍后重试"; }
         catch (TaskCanceledException) { result.Error = "请求超时"; }
         catch (Exception ex) { result.Error = $"查询失败: {ex.Message}"; }
 
         return result;
+    }
+
+    /// <summary>常见链浏览器的显示短名；不在表里的退回主机名首段</summary>
+    private static readonly Dictionary<string, string> SiteNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["etherscan.io"] = "Etherscan",
+        ["bscscan.com"] = "BscScan",
+        ["arbiscan.io"] = "Arbiscan",
+        ["optimistic.etherscan.io"] = "OP Etherscan",
+        ["polygonscan.com"] = "PolygonScan",
+        ["snowtrace.io"] = "Snowtrace",
+        ["basescan.org"] = "BaseScan",
+        ["ethplorer.io"] = "Ethplorer",
+        ["nearblocks.io"] = "NEAR Blocks",
+        ["explorer.energi.network"] = "Energi",
+        ["steemdb.io"] = "SteemDB",
+        ["hiveblockexplorer.com"] = "Hive Explorer",
+        ["solscan.io"] = "Solscan",
+        ["tronscan.org"] = "Tronscan",
+        ["blockscout.com"] = "Blockscout",
+        ["mempool.space"] = "mempool.space",
+        ["blockchair.com"] = "Blockchair",
+        ["xrpscan.com"] = "XRPSCAN",
+    };
+
+    private static string SiteDisplayName(string url)
+    {
+        try
+        {
+            var host = new Uri(url).Host.ToLowerInvariant();
+            if (host.StartsWith("www.")) host = host[4..];
+            if (SiteNames.TryGetValue(host, out var known)) return known;
+            var head = host.Split('.')[0];
+            return head.Length > 0 ? char.ToUpperInvariant(head[0]) + head[1..] : host;
+        }
+        catch { return url; }
     }
 
     /// <summary>
@@ -297,11 +388,22 @@ public class HolderQueryResult
     public string? SearchName { get; set; }
     public double PriceUsd { get; set; }
     public double Change24h { get; set; }
+    /// <summary>市值 / 流通量 / 总量 / 上限 / FDV（CoinGecko）</summary>
+    public SupplyInfo Supply { get; set; } = new();
     public List<HolderLink> Links { get; set; } = new();
+    /// <summary>官方区块链浏览器入口（CoinGecko links.blockchain_site，已过滤脏数据）</summary>
+    public List<OfficialSite> OfficialSites { get; set; } = new();
     public string? Error { get; set; }
     /// <summary>是否为原生币（CoinGecko 的 platforms 只给了空链名，如 ETH / BTC / Harmony）</summary>
     public bool IsNativeCoin { get; set; }
     public bool HasData => Links.Count > 0 || Error != null;
+}
+
+/// <summary>一个官方区块链浏览器入口</summary>
+public class OfficialSite
+{
+    public string Name { get; set; } = "";
+    public string Url { get; set; } = "";
 }
 
 public class HolderLink

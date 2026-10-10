@@ -55,10 +55,11 @@ public sealed class ChainMonitorService : IDisposable
             var t = new Dictionary<string, Dictionary<string, Dictionary<string, string>>>();
             try
             {
-                var path = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "chain_labels.json");
-                if (System.IO.File.Exists(path))
+                // 优先程序目录的 chain_labels.json（可替换），没有就用 exe 内嵌的那份
+                var json = AppResources.ReadText("chain_labels.json");
+                if (!string.IsNullOrEmpty(json))
                 {
-                    using var doc = JsonDocument.Parse(System.IO.File.ReadAllText(path, Encoding.UTF8));
+                    using var doc = JsonDocument.Parse(json);
                     foreach (var ch in doc.RootElement.EnumerateObject())
                     {
                         if (ch.Value.ValueKind != JsonValueKind.Object) continue;
@@ -103,6 +104,48 @@ public sealed class ChainMonitorService : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// 跨链品牌回退：本链桶查不到时，去**其他 EVM 链**的 hot / ex 桶找同一个地址。
+    ///
+    /// 为什么需要它：标签库是**按链分桶**的，同一个地址只要数据源把它归到了别的链，
+    /// 本链就查不到 —— 币安在 BASE 上的主力热钱包 0x3304…566a 就是这样，
+    /// AVAX 桶里白纸黑字写着「币安」，BASE 桶里没有，于是被 nonce 启发式兜成
+    /// 没名没姓的「交易所」，界面上只能显示"流出交易所"（2026-10-01 老板发现）。
+    ///
+    /// 依据：EOA 由私钥派生，同一个地址在不同 EVM 链上必然是同一个主体控制的。
+    ///
+    /// 两条边界：
+    /// ① **只对已确认非合约的地址调用**（由调用方保证）—— CREATE2 能让不同实体
+    ///    在不同链上占同一个地址，合约不在复用范围；
+    /// ② **dep 桶不参与** —— 那是交易所给每个用户开的充值地址（ETH 上就有 2.4 万条），
+    ///    跨链复用毫无意义，只会凭空多出误判。
+    ///
+    /// 两轮扫描：先全链找 hot（能顺带拿到"这是热钱包"这个属性），找不到再全链找 ex。
+    /// </summary>
+    private static bool TryBrandCrossChain(string chainKey, string address, out string brand, out bool isHot)
+    {
+        brand = ""; isHot = false;
+        var def = ChainCatalog.Get(chainKey);
+        if (def == null || def.ChainId <= 0) return false;
+
+        LabelTableOf(def.ChainId);   // 确保表已惰性加载（下面拿到的都是同一份引用）
+        var others = ChainCatalog.All.Values
+            .Where(d => d.ChainId > 0 && d.ChainId != def.ChainId)
+            .Select(d => LabelTableOf(d.ChainId))
+            .ToArray();
+        if (others.Length == 0) return false;
+
+        foreach (var bk in others)
+            if (bk.TryGetValue("hot", out var h) && h.TryGetValue(address, out var b1))
+            { brand = b1; isHot = true; return true; }
+
+        foreach (var bk in others)
+            if (bk.TryGetValue("ex", out var e) && e.TryGetValue(address, out var b2))
+            { brand = b2; return true; }
+
+        return false;
+    }
+
     /// <summary>查内置交易所表；命中返回交易所名，未命中返回空串</summary>
     private static string BrandOf(string chainKey, string address)
         => TryBrandOf(chainKey, address, out var b, out _, out _) ? b : "";
@@ -131,81 +174,115 @@ public sealed class ChainMonitorService : IDisposable
     {
         try
         {
-            var p = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "chain_labels.json");
-            if (!System.IO.File.Exists(p)) return "地址表缺失";
-            var fi = new System.IO.FileInfo(p);
-            LabelTableOf(1);   // 触发加载
+            // 磁盘上有就显示它的更新时间（说明是外置文件），用的是 exe 内嵌的则标明「内置」
+            var diskAt = AppResources.DiskWriteTime("chain_labels.json");
+            LabelTableOf(1);   // 触发加载（磁盘文件或内嵌资源）
             int n = 0;
             if (_labelTable != null)
                 foreach (var kv in _labelTable)
                     foreach (var bk in kv.Value.Values) n += bk.Count;
-            return $"上次 {fi.LastWriteTime:MM-dd HH:mm} · {n:N0} 个地址";
+            if (n == 0) return "地址表缺失";
+            return diskAt.HasValue
+                ? $"上次 {diskAt.Value:MM-dd HH:mm} · {n:N0} 个地址"
+                : $"内置 · {n:N0} 个地址";
         }
         catch { return ""; }
     }
 
     /// <summary>
-    /// 联网重抓内置地址表（eth-labels 公开源，免密钥），成功则覆写程序目录的 chain_labels.json。
-    /// 返回抓到的地址数，0 表示失败。地址表是**快照**，新开的每用户充值地址抓不到，
-    /// 但交易所热钱包/归集地址长期固定，所以定期重抓足够。
+    /// 联网重抓地址表（eth-labels 开源数据集的 GitHub 源，免密钥），
+    /// 成功则**合并**进程序目录的 chain_labels.json 并立即热加载。返回新增地址数，0 表示失败。
+    ///
+    /// 2026-10-01 换源：原来用的 eth-labels.com API 已整站下线（404）。
+    /// 现改为直接拉它背后的开源仓库（dawsbot/eth-labels，默认分支 `v1`）的 accounts.csv ——
+    /// 约 12MB、覆盖全部链，**只在内存里解析、不落盘**，最终只写出一份约 1.5MB 的
+    /// chain_labels.json（覆盖旧的），磁盘净增≈0。
+    /// 采用**合并**而非覆盖：老表里有我人工核实补录的地址，不能被冲掉。
     /// </summary>
     public async Task<int> RefreshLabelTableAsync()
     {
-        var result = new Dictionary<string, Dictionary<string, Dictionary<string, string>>>();
-        int total = 0;
+        const string url = "https://raw.githubusercontent.com/dawsbot/eth-labels/v1/data/csv/accounts.csv";
 
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        var wanted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var d in ChainCatalog.All.Values)
+            if (d.ChainId > 0) wanted.Add(d.ChainId.ToString());
+
+        // 起点 = 现有表（磁盘优先，其次 exe 内嵌），新数据往里面补
+        var result = new Dictionary<string, Dictionary<string, Dictionary<string, string>>>();
+        try
+        {
+            var oldJson = AppResources.ReadText("chain_labels.json");
+            if (!string.IsNullOrEmpty(oldJson))
+            {
+                var parsed = JsonSerializer.Deserialize<
+                    Dictionary<string, Dictionary<string, Dictionary<string, string>>>>(oldJson);
+                if (parsed != null)
+                {
+                    foreach (var kv in parsed)
+                    {
+                        var nb = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var b in kv.Value)
+                            nb[b.Key] = new Dictionary<string, string>(b.Value, StringComparer.OrdinalIgnoreCase);
+                        result[kv.Key] = nb;
+                    }
+                }
+            }
+        }
+        catch { }
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
         http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "FundingRateMonitor/1.0");
 
-        foreach (var def in ChainCatalog.All.Values)
+        string csv;
+        try { csv = await http.GetStringAsync(url); }
+        catch (Exception ex) { Log($"地址表下载失败：{ex.GetType().Name}"); return 0; }
+        if (csv.Length < 1000) { Log("地址表内容异常（过短），保持原表不动"); return 0; }
+
+        int added = 0;
+        foreach (var rawLine in csv.Split('\n'))
         {
-            if (def.ChainId <= 0) continue;
-            try
+            var line = rawLine.TrimEnd('\r');
+            if (line.Length == 0) continue;
+            var f = SplitCsvLine(line);
+            if (f.Count < 4) continue;
+
+            var addr = f[0].Trim().ToLowerInvariant();
+            var chain = f[1].Trim();
+            if (addr.Length != 42 || !addr.StartsWith("0x")) continue;
+            if (!wanted.Contains(chain)) continue;
+
+            var brand = MatchBrand(f[2] + " " + f[3]);
+            if (brand == null) continue;
+
+            if (!result.TryGetValue(chain, out var buckets))
             {
-                var json = await http.GetStringAsync($"https://eth-labels.com/accounts?chainId={def.ChainId}");
-                using var doc = JsonDocument.Parse(json);
-                if (doc.RootElement.ValueKind != JsonValueKind.Array) continue;
-
-                var buckets = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["hot"] = new(StringComparer.OrdinalIgnoreCase),
-                    ["dep"] = new(StringComparer.OrdinalIgnoreCase),
-                    ["ex"]  = new(StringComparer.OrdinalIgnoreCase),
-                };
-
-                foreach (var it in doc.RootElement.EnumerateArray())
-                {
-                    if (it.ValueKind != JsonValueKind.Object) continue;
-                    var addr = (it.TryGetProperty("address", out var a) ? a.GetString() : null)?.ToLowerInvariant();
-                    if (addr == null || addr.Length != 42 || !addr.StartsWith("0x")) continue;
-
-                    var tag = it.TryGetProperty("nameTag", out var t) ? (t.GetString() ?? "") : "";
-                    var lab = it.TryGetProperty("label", out var l) ? (l.GetString() ?? "") : "";
-                    var b = MatchBrand(lab + " " + tag);
-                    if (b == null) continue;
-
-                    var bucket = System.Text.RegularExpressions.Regex.IsMatch(tag,
-                                     @"\b(hot\s*wallet|hot)\b",
-                                     System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? "hot"
-                               : System.Text.RegularExpressions.Regex.IsMatch(tag,
-                                     @"\b(dep|deposit)\b",
-                                     System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? "dep" : "ex";
-
-                    if (!buckets[bucket].ContainsKey(addr)) buckets[bucket][addr] = b;
-                }
-
-                result[def.ChainId.ToString()] = buckets;
-                total += buckets["hot"].Count + buckets["dep"].Count + buckets["ex"].Count;
-                Log($"地址表 {def.Display}：热钱包 {buckets["hot"].Count} / 充值 {buckets["dep"].Count} / 其他 {buckets["ex"].Count}");
+                buckets = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+                result[chain] = buckets;
             }
-            catch (Exception ex)
+            foreach (var bn in new[] { "hot", "dep", "ex" })
+                if (!buckets.ContainsKey(bn)) buckets[bn] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            var tag = f[3];
+            var bucket = System.Text.RegularExpressions.Regex.IsMatch(tag, @"\b(hot\s*wallet|hot)\b",
+                             System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? "hot"
+                       : System.Text.RegularExpressions.Regex.IsMatch(tag, @"\b(dep|deposit)\b",
+                             System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? "dep" : "ex";
+
+            if (!buckets[bucket].ContainsKey(addr))
             {
-                Log($"地址表 {def.Display} 抓取失败：{ex.GetType().Name}");
+                buckets[bucket][addr] = brand;
+                added++;
             }
-            try { await Task.Delay(1200); } catch { }
         }
 
-        if (total == 0) return 0;
+        // ⚠ 即使「没有新增」也必须落盘 —— 否则程序目录永远没有 chain_labels.json，
+        //   下次启动又判定"超 7 天未更新"，于是每次开机都白下载 12MB。
+        //   落盘只刷新 mtime，7 天内不会再拉。
+        if (added == 0) Log("地址表已是最新（无新增地址），仅刷新本地时间戳");
+
+        int total = 0;
+        foreach (var kv in result)
+            foreach (var bk in kv.Value.Values) total += bk.Count;
 
         try
         {
@@ -213,12 +290,64 @@ public sealed class ChainMonitorService : IDisposable
             System.IO.File.WriteAllText(path, JsonSerializer.Serialize(result), new UTF8Encoding(false));
             _labelTable = null;              // 下次查表重新加载
             lock (_lock) _addrCache.Clear(); // 旧的身份判定按新表重来
-            Log($"地址表已更新，共 {total} 个地址");
+            Log($"地址表已更新：新增 {added:N0} 个，合计 {total:N0} 个");
         }
-        catch { return 0; }
-        return total;
+        catch (Exception ex) { Log($"地址表写入失败：{ex.GetType().Name}"); return 0; }
+
+        return total == 0 ? 0 : Math.Max(added, 1);   // 返回 >0 表示"这次确实处理过"
     }
 
+    /// <summary>
+    /// 启动时调用：程序目录还没有 chain_labels.json、或它超过 <paramref name="maxAgeDays"/> 天
+    /// 没更新过，就**后台**自动拉一次。不阻塞启动，失败也不影响使用（继续用 exe 内嵌的那份）。
+    /// </summary>
+    public void EnsureLabelTableFresh(int maxAgeDays = 7)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var path = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "chain_labels.json");
+                if (System.IO.File.Exists(path) &&
+                    (DateTime.Now - System.IO.File.GetLastWriteTime(path)).TotalDays < maxAgeDays)
+                    return;
+
+                Log($"地址表超过 {maxAgeDays} 天未更新，开始自动更新…");
+                var n = await RefreshLabelTableAsync();
+                if (n > 0) Log($"地址表自动更新完成，新增 {n:N0} 个地址");
+            }
+            catch { }
+        });
+    }
+
+    /// <summary>极简 CSV 行解析：支持字段被双引号包裹、以及 "" 转义。够用且不引第三方库。</summary>
+    private static List<string> SplitCsvLine(string line)
+    {
+        var res = new List<string>(8);
+        var sb = new System.Text.StringBuilder();
+        bool inQuote = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char ch = line[i];
+            if (inQuote)
+            {
+                if (ch == '"')
+                {
+                    if (i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
+                    else inQuote = false;
+                }
+                else sb.Append(ch);
+            }
+            else
+            {
+                if (ch == '"') inQuote = true;
+                else if (ch == ',') { res.Add(sb.ToString()); sb.Clear(); }
+                else sb.Append(ch);
+            }
+        }
+        res.Add(sb.ToString());
+        return res;
+    }
     private CancellationTokenSource? _cts;
     private bool _disposed;
 
@@ -511,9 +640,10 @@ public sealed class ChainMonitorService : IDisposable
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            var path = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "chain_overrides.json");
-            if (!System.IO.File.Exists(path)) return map;
-            using var doc = JsonDocument.Parse(System.IO.File.ReadAllText(path, Encoding.UTF8));
+            // 优先程序目录的 chain_overrides.json（可替换），没有就用 exe 内嵌的那份
+            var json = AppResources.ReadText("chain_overrides.json");
+            if (string.IsNullOrEmpty(json)) return map;
+            using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return map;
             foreach (var p in doc.RootElement.EnumerateObject())
             {
@@ -679,20 +809,27 @@ public sealed class ChainMonitorService : IDisposable
         decimal amount = (decimal)rawValue / Pow10(decimals);
         decimal usd = amount * price;
 
-        // 关键：地址身份只查内置表/缓存，绝不在展示路径上做网络请求。
-        // 否则节点限流时一次 getCode+nonce 要几秒，事件会被卡在打标环节迟迟不显示。
+        // 先按"最低可能门槛"粗筛：价格未知、金额过小的一律丢弃（否则会以 $0 混进流水）。
+        // 散户充值用更低的门槛 —— 充值地址是每用户一对（ETH 上两万多个），
+        // 单笔金额远小于热钱包/归集动作，用同一个门槛这一档会永远是空的。
+        var coarse = Math.Max(1_000m, BigThresholdUsd / 10m);
+        if (price <= 0 || usd <= 0 || usd < coarse) return null;
+
+        // 地址身份：先查内置表/缓存（零请求）；**两端都认不出时同步补查一次**。
+        // 这里必须同步 —— 原来只在事后 Task.Run 补查，赶不上当前这一笔，
+        // 导致任何地址的**第一笔必然判成「未知」**，分类跟着落空（归集/跨所/做市全空）。
+        // 大额事件一天只有几笔，为标对多等一两秒是值得的（2026-09-30 修）。
         var fromRec = PeekAddress(chainKey, from);
         var toRec = PeekAddress(chainKey, to);
+        if (NeedsIdentify(fromRec)) fromRec = IdentifyBlocking(chainKey, from, fromRec);
+        if (NeedsIdentify(toRec)) toRec = IdentifyBlocking(chainKey, to, toRec);
+
         var dir = DecideDirection(fromRec, toRec);
         var category = ClassifyTransfer(fromRec, toRec);
 
-        // 价格未知时无法判定金额，一并丢弃（否则也会以 $0 混进流水）。
-        // 散户充值用更低的门槛：充值地址是每用户一对（ETH 上两万多个），单笔金额远小于
-        // 热钱包/归集的动作 —— 用同一个门槛，这一列会永远是空的。
-        var threshold = category == TransferCategory.Deposit
-            ? Math.Max(1_000m, BigThresholdUsd / 10m)
-            : BigThresholdUsd;
-        if (price <= 0 || usd <= 0 || usd < threshold) return null;
+        // 精筛：散户充值仍走低门槛，其余用配置的大额线
+        var threshold = category == TransferCategory.Deposit ? coarse : BigThresholdUsd;
+        if (usd < threshold) return null;
 
         var ev = new ChainTransferEvent
         {
@@ -762,24 +899,71 @@ public sealed class ChainMonitorService : IDisposable
         {
             var old = Db?.QueryChainEvents(symbol, MaxHistory);
             if (old == null || old.Count == 0) return;
+            // 落库时标签表可能还没收录这些地址（写死成兜底词「交易所」）——
+            // 用当前表刷一遍真名，零请求、只补不覆盖。
+            foreach (var e in old) RelabelFromTable(e);
             lock (_lock)
             {
                 foreach (var e in old) _history.Add(e);
                 _history.Sort((a, b) => b.Time.CompareTo(a.Time));   // 新的在前，与实时插入一致
                 if (_history.Count > MaxHistory) _history.RemoveRange(MaxHistory, _history.Count - MaxHistory);
+
+                // ⚠️ 恢复的历史必须**回放给统计**。只塞进 _history 的话，重启后现象是：
+                // 窗口流水区有数据、但窗口卡片的净额/笔数、首页坑位的链上栏全是 0
+                // （两处都只靠 Apply / OnTransfer 累加）。2026-09-30 修。
+                foreach (var e in old)
+                {
+                    if (_states.TryGetValue(symbol, out var s)) s.Apply(e, BigThresholdUsd, _config.ChainHotOnly);
+                    if (_statuses.TryGetValue(e.ChainKey, out var st)) st.TodayEvents++;
+                }
             }
-            Log($"{symbol} 从本地库恢复 {old.Count} 条大额明细");
+            // 首页坑位的累加挂在 OnTransfer 订阅里（内部会 Dispatcher 回 UI 线程），放在锁外调用
+            foreach (var e in old) OnTransfer?.Invoke(e);
+
+            Log($"{symbol} 从本地库恢复 {old.Count} 条大额明细（已回放统计）");
         }
         catch { }
+    }
+
+    /// <summary>
+    /// 用**当前**标签表（含跨链回退）刷新一条旧记录的品牌，**只补不覆盖**。
+    ///
+    /// 为什么需要：库里存的是落库那一刻的判定结果。那时标签表若还没收录该地址，
+    /// 就写死了兜底词「交易所」（或"未知"），此后一直显示"流出交易所"。
+    /// 但地址本身没变、表更新过之后就能认出它是币安 —— 打开窗口时就该显示真名。
+    /// 纯内存查表、零请求；查不到就原样保留，绝不会把已经认对的结果改差。
+    /// （库里那条不动，下次恢复会再刷一遍，结果一致。）
+    /// </summary>
+    private static void RelabelFromTable(ChainTransferEvent e)
+    {
+        e.FromLabel = BetterLabel(e.ChainKey, e.From, e.FromLabel);
+        e.ToLabel = BetterLabel(e.ChainKey, e.To, e.ToLabel);
+    }
+
+    /// <summary>表里认得出品牌就用它，认不出保留原值（原值可能已是"币安"这类有效结果）</summary>
+    private static string BetterLabel(string chainKey, string address, string current)
+    {
+        if (TryBrandOf(chainKey, address, out var b, out _, out _)) return b;
+        if (TryBrandCrossChain(chainKey, address, out var cb, out _)) return cb;
+        return current;
     }
 
     /// <summary>回溯串行闸：一次只补一个币，同时加 3 个币也不会打爆免费节点</summary>
     private readonly SemaphoreSlim _backfillGate = new(1, 1);
 
     /// <summary>
-    /// 加入坑位时回溯最近一段（默认 24 小时，可配）：从最近往回分片拉 eth_getLogs，
-    /// **攒够保留条数上限或到时间上限就停** —— 自动适配币的活跃度：
-    /// UNI 要拉完十几个小时才攒够 200 条，而 USDC 可能十几分钟就够了（不能按固定时长硬拉）。
+    /// 补数据：币**加入坑位**那一刻（以及每次重启后重新纳管）就把最近的历史大额明细补进本地库，
+    /// 之后由 WSS 实时订阅接着采，不会断档。
+    ///
+    /// **增量**：先查本地库里这个币这条链已存到哪个块，只补「那个块 → 最新块」。
+    /// 软件常驻时缺口往往只有几十块，几片就补完 —— 请求量极小，也不容易撞限流。
+    /// （原来每次无脑拉满 24 小时，既不必要、又容易触发 403。）
+    ///
+    /// **窗口上限 24 小时**：公共免费节点只保留约 1 天历史日志（实测 publicnode 距
+    /// 10,000 块即返 403、距 7 天一律 403），再往前拉也拿不到，不必浪费请求。
+    ///
+    /// **限流保护**：片间 600ms；某条链连续 3 片拿不到就**停手**，留给下次再补；
+    /// 单片被节点以「结果超过 20000 条」拒绝时，自动把片拆小一半重试。
     /// </summary>
     private async Task BackfillAsync(string symbol, List<TokenContract> list)
     {
@@ -801,20 +985,31 @@ public sealed class ChainMonitorService : IDisposable
                 if (def == null || def.ChainId <= 0) continue;
 
                 var latest = ParseHexULong(await RpcRawChainAsync(def, "eth_blockNumber", Array.Empty<object>()));
-                if (latest == 0) { Log($"{symbol} {def.Display} 回溯跳过：取不到最新块"); continue; }
+                if (latest == 0) { Log($"{symbol} {def.Display} 补数据跳过：取不到最新块"); continue; }
 
                 double blkSec = def.BlockSeconds > 0 ? def.BlockSeconds : 12;
-                ulong span = (ulong)Math.Max(1, hours * 3600 / blkSec);
-                ulong oldest = latest > span ? latest - span : 1;
+                ulong window = (ulong)Math.Max(1, hours * 3600 / blkSec);
+                ulong floorBlk = latest > window ? latest - window : 1;   // 再往前节点也不给
 
-                const int chunk = 800;   // 单次请求的块跨度；公共节点实测这个量很稳
-                int shards = 0;
-                ulong to = latest;
-                while (to >= oldest && to > 0 && kept < maxKeep && shards < 90)
+                // 增量：库里有就接着往下补；没有（首次纳管）就补满窗口
+                var last = Db?.GetLastChainBlock(symbol, c.ChainKey) ?? 0UL;
+                ulong start = (last > 0 && last < latest) ? last + 1 : floorBlk;
+                if (start < floorBlk) start = floorBlk;
+                if (start > latest)
                 {
-                    ulong from = to > chunk ? to - chunk : 1;
-                    if (from < oldest) from = oldest;
-                    shards++;
+                    Log($"{symbol} {def.Display} 已是最新（块 {last}），无需补");
+                    continue;
+                }
+
+                int chunk = 800;              // 单次请求的块跨度；公共节点实测这个量稳
+                int shards = 0, retries = 0, miss = 0;
+                ulong reached = 0;            // 实际补到的最旧块（写进日志，让缺口看得见）
+                ulong to = latest;
+
+                while (to >= start && to > 0 && kept < maxKeep)
+                {
+                    ulong from = to > (ulong)chunk ? to - (ulong)chunk + 1 : 1;
+                    if (from < start) from = start;
 
                     var raw = await RpcRawChainAsync(def, "eth_getLogs", new object[]
                     {
@@ -827,48 +1022,70 @@ public sealed class ChainMonitorService : IDisposable
                         }
                     });
 
-                    if (!string.IsNullOrEmpty(raw))
+                    if (raw == null)
                     {
-                        try
+                        // 拿不到这一段：可能是节点限流/403，也可能是这一片结果超过 20000 条上限
+                        if (chunk > 100 && retries < 3)
                         {
-                            using var doc = JsonDocument.Parse(raw);
-                            if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                            {
-                                foreach (var lg in doc.RootElement.EnumerateArray())
-                                {
-                                    if (!lg.TryGetProperty("topics", out var tp) || tp.GetArrayLength() != 3) continue;
-                                    var data = lg.TryGetProperty("data", out var de) ? de.GetString() : null;
-                                    if (string.IsNullOrEmpty(data) || data == "0x") continue;
-                                    var f = TopicToAddress(tp[1].GetString());
-                                    var t = TopicToAddress(tp[2].GetString());
-                                    if (f.Length == 0 || t.Length == 0) continue;
-                                    ulong blk = lg.TryGetProperty("blockNumber", out var bn) ? ParseHexULong(bn.GetString()) : 0;
-                                    scanned++;
-                                    // getLogs 不带时间戳，按出块速度估算（界面上会标'·补'）
-                                    var est = DateTime.Now - TimeSpan.FromSeconds((latest - blk) * blkSec);
-                                    var ev = EmitEvent(c.ChainKey, c.Address, f, t,
-                                                       ParseBigIntegerHex(data), blk, true, est);
-                                    if (ev != null) { pending.Add(ev); kept++; }
-                                    if (kept >= maxKeep) break;
-                                }
-                            }
+                            chunk = Math.Max(100, chunk / 2);   // 拆小一半，同一段再试
+                            retries++;
+                            continue;
                         }
-                        catch { }
+                        miss++;
+                        if (miss >= 3) break;                   // 连续拿不到 → 停手，留给下次
+                        if (from <= start) break;
+                        to = from - 1;
+                        retries = 0;
+                        await Task.Delay(600);
+                        continue;
                     }
 
-                    if (from <= oldest) break;
+                    miss = 0; retries = 0; shards++; reached = from;
+
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(raw);
+                        if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var lg in doc.RootElement.EnumerateArray())
+                            {
+                                if (!lg.TryGetProperty("topics", out var tp) || tp.GetArrayLength() != 3) continue;
+                                var data = lg.TryGetProperty("data", out var de) ? de.GetString() : null;
+                                if (string.IsNullOrEmpty(data) || data == "0x") continue;
+                                var f = TopicToAddress(tp[1].GetString());
+                                var t = TopicToAddress(tp[2].GetString());
+                                if (f.Length == 0 || t.Length == 0) continue;
+                                ulong blk = lg.TryGetProperty("blockNumber", out var bn) ? ParseHexULong(bn.GetString()) : 0;
+                                scanned++;
+                                // getLogs 不带时间戳，按出块速度估算（界面上会标'·补'）
+                                var est = DateTime.Now - TimeSpan.FromSeconds((latest - blk) * blkSec);
+                                var ev = EmitEvent(c.ChainKey, c.Address, f, t,
+                                                   ParseBigIntegerHex(data), blk, true, est);
+                                if (ev != null) { pending.Add(ev); kept++; }
+                                if (kept >= maxKeep) break;
+                            }
+                        }
+                    }
+                    catch { }
+
+                    if (from <= start) break;
                     to = from - 1;
-                    await Task.Delay(250);   // 免费节点有限流，片间留间隔
+                    await Task.Delay(600);   // 免费节点有限流：片间留足间隔
                 }
-                Log($"{symbol} {def.Display} 回溯：请求 {shards} 片，累计保留 {kept} 条");
+
+                var covered = reached > 0
+                    ? $"补到块 {reached}（约 {(latest - reached) * blkSec / 3600.0:0.#} 小时前）"
+                    : "本段无数据";
+                Log($"{symbol} {def.Display} 补数据：{shards} 片 / 保留 {kept} 条 / 失败 {miss} 次 · {covered}"
+                    + (miss >= 3 ? "（节点拒绝，已停手，下次继续）" : ""));
             }
 
             if (pending.Count > 0) { try { Db?.SaveChainEvents(pending); } catch { } }
-            Log($"{symbol} 回溯完成：扫描 {scanned} 条、保留 {kept} 条、耗时 {(DateTime.Now - t0).TotalSeconds:0} 秒");
+            Log($"{symbol} 补数据完成：扫描 {scanned} 条、保留 {kept} 条、耗时 {(DateTime.Now - t0).TotalSeconds:0} 秒");
         }
         catch (Exception ex)
         {
-            Log($"{symbol} 回溯失败：{ex.GetType().Name} {ex.Message}");
+            Log($"{symbol} 补数据失败：{ex.GetType().Name} {ex.Message}");
         }
         finally { _backfillGate.Release(); }
     }
@@ -890,9 +1107,51 @@ public sealed class ChainMonitorService : IDisposable
 
         lock (_lock)
         {
-            if (_addrCache.TryGetValue(address, out var hit)) return hit;
+            if (_addrCache.TryGetValue(address, out var hit)) return CrossChainFill(chainKey, address, hit);
         }
         return new AddressRecord();
+    }
+
+    /// <summary>
+    /// 给缓存里「已认出是交易所、但没品牌」的记录补一个跨链品牌。
+    /// 只有 nonce 启发式判出来的 ExchangeChannel 会走到这里 ——
+    /// 它已经过了 getCode、确认是非合约的 EOA，跨链复用最安全。
+    /// 纯内存查表、零请求；只是返回一份补好品牌的新记录，原缓存不动
+    /// （新旧记录 Kind 相同，不会因为"身份变了"而产生幽灵行）。
+    /// </summary>
+    private static AddressRecord CrossChainFill(string chainKey, string address, AddressRecord rec)
+    {
+        if (rec.Kind != AddressKind.ExchangeChannel || !string.IsNullOrEmpty(rec.Brand)) return rec;
+        if (!TryBrandCrossChain(chainKey, address, out var brand, out _)) return rec;
+        return new AddressRecord
+        {
+            Kind = rec.Kind,
+            Nonce = rec.Nonce,
+            Brand = brand,
+            IsHot = rec.IsHot,
+            IsDeposit = rec.IsDeposit,
+        };
+    }
+
+    /// <summary>内置表与缓存都没给出结论时才需要去查（有 Kind 或 Brand 就算认出来了）。</summary>
+    private static bool NeedsIdentify(AddressRecord r)
+        => r.Kind == AddressKind.Unknown && string.IsNullOrEmpty(r.Brand);
+
+    /// <summary>
+    /// 同步补查一次地址身份，带超时。只对"内置表 + 缓存都认不出"的地址调用 ——
+    /// 目的是让**第一笔大额事件就能标对归属**，而不是等下一笔才补上。
+    /// 超时或查询失败时返回原记录，不阻塞过久。
+    /// </summary>
+    private AddressRecord IdentifyBlocking(string chainKey, string address, AddressRecord fallback)
+    {
+        try
+        {
+            var task = IdentifyAsync(chainKey, address);
+            if (!task.Wait(TimeSpan.FromSeconds(3))) return fallback;
+            var rec = task.Result;
+            return NeedsIdentify(rec) ? fallback : rec;
+        }
+        catch { return fallback; }
     }
 
     private static TransferDirection DecideDirection(AddressRecord from, AddressRecord to)
@@ -999,15 +1258,30 @@ public sealed class ChainMonitorService : IDisposable
                 return _addrCache.TryGetValue(address, out var c) ? c : new AddressRecord();
         }
 
-        var rec = await IdentifyCoreAsync(chainKey, address);
+        AddressRecord rec;
+        try
+        {
+            rec = await IdentifyCoreAsync(chainKey, address);
+        }
+        catch
+        {
+            // 查询失败（限流 / 超时）：**不写缓存、不记冷却**，下次还能重试。
+            // 原来失败也缓存并锁 10 分钟 —— 一次限流就让这个地址 10 分钟内固定显示「未知」。
+            return new AddressRecord();
+        }
+
         lock (_lock)
         {
             // 上限保护：这两个字典是唯一会随地址数量无限增长的结构（按地址做 key）。
-            // 满了整体清掉重来 —— 身份可以重查，代价只是几次 RPC，好过长期运行内存膨胀。
-            if (_addrCache.Count >= 5000)
+            // 满了淘汰最早的一批 —— 原来整体 Clear()，会让**所有已识别地址一起失忆**，
+            // 之后每个地址的第一笔又都变回「未知」。
+            if (_addrCache.Count >= 20000)
             {
-                _addrCache.Clear();
-                _identifyCooldown.Clear();
+                foreach (var k in _addrCache.Keys.Take(_addrCache.Count / 4).ToList())
+                {
+                    _addrCache.Remove(k);
+                    _identifyCooldown.Remove(k);
+                }
             }
             _addrCache[address] = rec;
             _identifyCooldown[address] = DateTime.Now;
@@ -1033,27 +1307,33 @@ public sealed class ChainMonitorService : IDisposable
         var def = ChainCatalog.Get(chainKey);
         if (def == null) return new AddressRecord();
 
-        try
-        {
-            var code = await RpcChainAsync(def, "eth_getCode", new object[] { address, "latest" });
-            if (!string.IsNullOrEmpty(code) && code != "0x" && code != "0x0")
-                return new AddressRecord { Kind = AddressKind.Contract };
+        // 注意：这里**不再吞异常**。拿不到响应（限流/超时）必须让调用方知道，
+        // 否则会被误当成"这是个普通地址"缓存起来，10 分钟内都不会再查。
+        var code = await RpcChainAsync(def, "eth_getCode", new object[] { address, "latest" });
+        if (code == null) throw new TimeoutException("getCode 无响应");
 
-            var nonceHex = await RpcChainAsync(def, "eth_getTransactionCount", new object[] { address, "latest" });
-            long nonce = 0;
-            if (!string.IsNullOrEmpty(nonceHex) && nonceHex.StartsWith("0x"))
-                long.TryParse(nonceHex.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out nonce);
+        if (!string.IsNullOrEmpty(code) && code != "0x" && code != "0x0")
+            return new AddressRecord { Kind = AddressKind.Contract };
 
-            // 实测依据：交易所提币通道的 nonce 可达千万级，普通钱包在万级以下。
-            // 品牌未知，但性质等同于热钱包 —— 计入主指标。
-            if (nonce >= 500_000) return new AddressRecord { Kind = AddressKind.ExchangeChannel, Nonce = nonce, IsHot = true };
-            if (nonce >= 5_000) return new AddressRecord { Kind = AddressKind.MarketMaker, Nonce = nonce };
-            return new AddressRecord { Kind = AddressKind.Unknown, Nonce = nonce };
-        }
-        catch
-        {
-            return new AddressRecord();
-        }
+        // 既然确认是非合约 EOA 了，再给跨链标签一次机会：本链桶没收录、
+        // 但别的链（数据源把地址归到了那条链）已把它标成交易所的地址。
+        // 放在 getCode **之后**，正是为了排除 CREATE2 造成的"跨链同址、不同主体"。
+        // 币安在 BASE 的主力热钱包 0x3304…566a 就是这一类（AVAX 桶有「币安」、BASE 桶没有）。
+        if (TryBrandCrossChain(chainKey, address, out var xBrand, out var xHot))
+            return new AddressRecord { Kind = AddressKind.ExchangeWallet, Brand = xBrand, IsHot = xHot };
+
+        var nonceHex = await RpcChainAsync(def, "eth_getTransactionCount", new object[] { address, "latest" });
+        if (nonceHex == null) throw new TimeoutException("getTransactionCount 无响应");
+
+        long nonce = 0;
+        if (!string.IsNullOrEmpty(nonceHex) && nonceHex.StartsWith("0x"))
+            long.TryParse(nonceHex.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out nonce);
+
+        // 实测依据：交易所提币通道的 nonce 可达千万级，普通钱包在万级以下。
+        // 品牌未知，但性质等同于热钱包 —— 计入主指标。
+        if (nonce >= 500_000) return new AddressRecord { Kind = AddressKind.ExchangeChannel, Nonce = nonce, IsHot = true };
+        if (nonce >= 5_000) return new AddressRecord { Kind = AddressKind.MarketMaker, Nonce = nonce };
+        return new AddressRecord { Kind = AddressKind.Unknown, Nonce = nonce };
     }
 
     /// <summary>取 result 的原始 JSON 文本（字符串/数组都能拿）</summary>

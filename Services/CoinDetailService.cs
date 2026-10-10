@@ -714,9 +714,9 @@ public class CoinDetailService
 
     private static string FormatChains(List<string> chains)
     {
+        // 不再截断到 5 条：单元格放不下会自行缩略，完整链名清单交给鼠标悬停的 ToolTip 展示。
         if (chains.Count == 0) return "";
-        if (chains.Count <= 5) return string.Join(", ", chains);
-        return string.Join(", ", chains.Take(5)) + $" ...共{chains.Count}条";
+        return string.Join(", ", chains);
     }
 
     private static string FormatVol(string? raw)

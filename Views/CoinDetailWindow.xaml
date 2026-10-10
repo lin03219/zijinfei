@@ -10,6 +10,77 @@
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
         <converters:ChainColorConverter x:Key="ChainOnColor" IsOnColumn="True"/>
         <converters:ChainColorConverter x:Key="ChainOffColor" IsOnColumn="False"/>
+        <SolidColorBrush x:Key="ChainOnBrush" Color="#1976D2"/>
+        <SolidColorBrush x:Key="ChainOffBrush" Color="#D32F2F"/>
+
+        <!-- 列头居中 -->
+        <Style x:Key="CenterHeader" TargetType="DataGridColumnHeader">
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        </Style>
+
+        <!-- 充提合并单元格（提币）：一行显示，蓝=可用链、红=禁用链，放不下由列宽截断，悬停给全 -->
+        <DataTemplate x:Key="CellWithdrawTpl">
+            <Grid HorizontalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           MaxWidth="56"
+                           Text="{Binding WithdrawOnCell}"
+                           Foreground="{Binding WithdrawOnCell, Converter={StaticResource ChainOnColor}}">
+                    <TextBlock.ToolTip>
+                        <StackPanel>
+                            <TextBlock FontSize="11" Text="{Binding WithdrawTipOn}" Foreground="{StaticResource ChainOnBrush}"/>
+                            <TextBlock FontSize="11" Text="{Binding WithdrawTipOff}" Foreground="{StaticResource ChainOffBrush}"/>
+                        </StackPanel>
+                    </TextBlock.ToolTip>
+                </TextBlock>
+                <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           MaxWidth="34" Margin="3,0,0,0"
+                           Text="{Binding WithdrawOffCell}"
+                           Foreground="{Binding WithdrawOffCell, Converter={StaticResource ChainOffColor}}">
+                    <TextBlock.ToolTip>
+                        <StackPanel>
+                            <TextBlock FontSize="11" Text="{Binding WithdrawTipOn}" Foreground="{StaticResource ChainOnBrush}"/>
+                            <TextBlock FontSize="11" Text="{Binding WithdrawTipOff}" Foreground="{StaticResource ChainOffBrush}"/>
+                        </StackPanel>
+                    </TextBlock.ToolTip>
+                </TextBlock>
+            </Grid>
+        </DataTemplate>
+
+        <!-- 充提合并单元格（充值）：同上 -->
+        <DataTemplate x:Key="CellDepositTpl">
+            <Grid HorizontalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           MaxWidth="56"
+                           Text="{Binding DepositOnCell}"
+                           Foreground="{Binding DepositOnCell, Converter={StaticResource ChainOnColor}}">
+                    <TextBlock.ToolTip>
+                        <StackPanel>
+                            <TextBlock FontSize="11" Text="{Binding DepositTipOn}" Foreground="{StaticResource ChainOnBrush}"/>
+                            <TextBlock FontSize="11" Text="{Binding DepositTipOff}" Foreground="{StaticResource ChainOffBrush}"/>
+                        </StackPanel>
+                    </TextBlock.ToolTip>
+                </TextBlock>
+                <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           MaxWidth="34" Margin="3,0,0,0"
+                           Text="{Binding DepositOffCell}"
+                           Foreground="{Binding DepositOffCell, Converter={StaticResource ChainOffColor}}">
+                    <TextBlock.ToolTip>
+                        <StackPanel>
+                            <TextBlock FontSize="11" Text="{Binding DepositTipOn}" Foreground="{StaticResource ChainOnBrush}"/>
+                            <TextBlock FontSize="11" Text="{Binding DepositTipOff}" Foreground="{StaticResource ChainOffBrush}"/>
+                        </StackPanel>
+                    </TextBlock.ToolTip>
+                </TextBlock>
+            </Grid>
+        </DataTemplate>
     </Window.Resources>
     <Grid Margin="8">
         <Grid.RowDefinitions>
@@ -48,7 +119,8 @@
                                   CanUserAddRows="False" CanUserDeleteRows="False"
                                   IsReadOnly="True" FontSize="11"
                                   RowHeaderWidth="0" GridLinesVisibility="Horizontal"
-                                  HeadersVisibility="Column" Background="White">
+                                  HeadersVisibility="Column" Background="White"
+                                  ColumnHeaderStyle="{StaticResource CenterHeader}">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="交易所" Binding="{Binding Exchange}" Width="55"/>
                                 <DataGridTextColumn Header="现货量" Binding="{Binding SpotVolume}" Width="65"/>
@@ -66,10 +138,8 @@
                                 <DataGridTextColumn Header="逐仓" Binding="{Binding IsolatedMargin}" Width="50"/>
                                 <DataGridTextColumn Header="当期" Binding="{Binding CurrentRate}" Width="65"/>
                                 <DataGridTextColumn Header="结算" Binding="{Binding SettlementInterval}" Width="50"/>
-                                <DataGridTemplateColumn Header="开提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOn}" ToolTip="{Binding WithdrawOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="关提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOff}" ToolTip="{Binding WithdrawOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="充开" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOn}" ToolTip="{Binding DepositOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="充关" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOff}" ToolTip="{Binding DepositOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="提币" Width="100" CellTemplate="{StaticResource CellWithdrawTpl}"/>
+                                <DataGridTemplateColumn Header="充值" Width="100" CellTemplate="{StaticResource CellDepositTpl}"/>
                                 <DataGridTextColumn Header="现货价" Binding="{Binding SpotPrice}" Width="70"/>
                                 <DataGridTextColumn Header="合约价" Binding="{Binding MarkPrice}" Width="70"/>
                             </DataGrid.Columns>
@@ -113,28 +183,27 @@
                                                       CanUserAddRows="False" CanUserDeleteRows="False"
                                                       IsReadOnly="True" FontSize="10"
                                                       RowHeaderWidth="0" GridLinesVisibility="Horizontal"
-                                                      HeadersVisibility="Column" Background="#F5F5F5">
+                                                      HeadersVisibility="Column" Background="#F5F5F5"
+                                                      ColumnHeaderStyle="{StaticResource CenterHeader}">
                                                 <DataGrid.Columns>
                                                     <DataGridTextColumn Header="交易所" Binding="{Binding Exchange}" Width="55"/>
                                                     <DataGridTextColumn Header="现货量" Binding="{Binding SpotVolume}" Width="65"/>
                                                     <DataGridTextColumn Header="合约量" Binding="{Binding ContractVolume}" Width="65"/>
                                                     <DataGridTextColumn Header="持仓量" Binding="{Binding OpenInterest}" Width="65"/>
-                                <DataGridTextColumn Header="账户多空/5m" Binding="{Binding OiLongShort}" Width="85">
-                                    <DataGridTextColumn.ElementStyle>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="TextAlignment" Value="Center"/>
-                                            <Setter Property="VerticalAlignment" Value="Center"/>
-                                        </Style>
-                                    </DataGridTextColumn.ElementStyle>
-                                </DataGridTextColumn>
+                                                    <DataGridTextColumn Header="账户多空/5m" Binding="{Binding OiLongShort}" Width="85">
+                                                        <DataGridTextColumn.ElementStyle>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="TextAlignment" Value="Center"/>
+                                                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                                            </Style>
+                                                        </DataGridTextColumn.ElementStyle>
+                                                    </DataGridTextColumn>
                                                     <DataGridTextColumn Header="全仓" Binding="{Binding CrossMargin}" Width="50"/>
                                                     <DataGridTextColumn Header="逐仓" Binding="{Binding IsolatedMargin}" Width="50"/>
                                                     <DataGridTextColumn Header="当期" Binding="{Binding CurrentRate}" Width="65"/>
                                                     <DataGridTextColumn Header="结算" Binding="{Binding SettlementInterval}" Width="50"/>
-                                                    <DataGridTemplateColumn Header="开提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOn}" ToolTip="{Binding WithdrawOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                                    <DataGridTemplateColumn Header="关提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOff}" ToolTip="{Binding WithdrawOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                                    <DataGridTemplateColumn Header="充开" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOn}" ToolTip="{Binding DepositOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                                    <DataGridTemplateColumn Header="充关" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOff}" ToolTip="{Binding DepositOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                    <DataGridTemplateColumn Header="提币" Width="100" CellTemplate="{StaticResource CellWithdrawTpl}"/>
+                                                    <DataGridTemplateColumn Header="充值" Width="100" CellTemplate="{StaticResource CellDepositTpl}"/>
                                                     <DataGridTextColumn Header="现货价" Binding="{Binding SpotPrice}" Width="70"/>
                                                     <DataGridTextColumn Header="合约价" Binding="{Binding MarkPrice}" Width="70"/>
                                                 </DataGrid.Columns>
@@ -173,7 +242,8 @@
                                                   CanUserAddRows="False" CanUserDeleteRows="False"
                                                   IsReadOnly="True" FontSize="10"
                                                   RowHeaderWidth="0" GridLinesVisibility="Horizontal"
-                                                  HeadersVisibility="Column" Background="#FAFAFA">
+                                                  HeadersVisibility="Column" Background="#FAFAFA"
+                                                  ColumnHeaderStyle="{StaticResource CenterHeader}">
                                             <DataGrid.Columns>
                                                 <DataGridTextColumn Header="交易所" Binding="{Binding Exchange}" Width="55"/>
                                                 <DataGridTextColumn Header="现货量" Binding="{Binding SpotVolume}" Width="65"/>
@@ -191,10 +261,8 @@
                                                 <DataGridTextColumn Header="逐仓" Binding="{Binding IsolatedMargin}" Width="50"/>
                                                 <DataGridTextColumn Header="当期" Binding="{Binding CurrentRate}" Width="65"/>
                                                 <DataGridTextColumn Header="结算" Binding="{Binding SettlementInterval}" Width="50"/>
-                                                <DataGridTemplateColumn Header="开提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOn}" ToolTip="{Binding WithdrawOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                                <DataGridTemplateColumn Header="关提" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding WithdrawOff}" ToolTip="{Binding WithdrawOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding WithdrawOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                                <DataGridTemplateColumn Header="充开" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOn}" ToolTip="{Binding DepositOn}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOn, Converter={StaticResource ChainOnColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                                <DataGridTemplateColumn Header="充关" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DepositOff}" ToolTip="{Binding DepositOff}" TextTrimming="CharacterEllipsis" Foreground="{Binding DepositOff, Converter={StaticResource ChainOffColor}}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                <DataGridTemplateColumn Header="提币" Width="100" CellTemplate="{StaticResource CellWithdrawTpl}"/>
+                                                <DataGridTemplateColumn Header="充值" Width="100" CellTemplate="{StaticResource CellDepositTpl}"/>
                                                 <DataGridTextColumn Header="现货价" Binding="{Binding SpotPrice}" Width="70"/>
                                                 <DataGridTextColumn Header="合约价" Binding="{Binding MarkPrice}" Width="70"/>
                                             </DataGrid.Columns>

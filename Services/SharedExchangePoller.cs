@@ -126,12 +126,18 @@ public class SharedExchangePoller : IDisposable
     {
         while (!ct.IsCancellationRequested)
         {
-            var symbols = SnapshotSymbols();
-            if (symbols.Length > 0)
+            // 数据源开关关掉了 OK → 整轮一个请求都不发（2026-10-09）。
+            // 必须在**这里**判：OK 的费率本来就主要由这个 REST 轮询取，
+            // 上层不连 WS 停不掉这一路 —— 以前关掉 OK 其实还在偷偷请求。
+            if (_config.OkxEnabled)
             {
-                var failed = await FetchOkIndexTickersAsync(symbols, ct);
-                if (!failed) failed = await FetchOkMarkPricesAsync(symbols, ct);
-                if (failed) OnOkLimited(); else OnOkSuccess();
+                var symbols = SnapshotSymbols();
+                if (symbols.Length > 0)
+                {
+                    var failed = await FetchOkIndexTickersAsync(symbols, ct);
+                    if (!failed) failed = await FetchOkMarkPricesAsync(symbols, ct);
+                    if (failed) OnOkLimited(); else OnOkSuccess();
+                }
             }
             try { await Task.Delay(_okIntervalMs, ct); } catch (OperationCanceledException) { return; }
         }
@@ -231,25 +237,32 @@ public class SharedExchangePoller : IDisposable
     {
         while (!ct.IsCancellationRequested)
         {
-            var symbols = SnapshotSymbols();
-            if (symbols.Length > 0)
+            // 数据源开关关掉了 KU → 整轮一个请求都不发（2026-10-09）。
+            // 必须在这里判：KuCoin 的费率全靠这一路 REST 轮询，
+            // 而上层 ConnectExchange 的 "KU" 分支本来就不做事 ——
+            // 也就是说以前把 KU 关掉，其实完全没生效。
+            if (_config.KucoinEnabled)
             {
-                var limited = false;
-                foreach (var symbol in symbols)
+                var symbols = SnapshotSymbols();
+                if (symbols.Length > 0)
                 {
-                    try
+                    var limited = false;
+                    foreach (var symbol in symbols)
                     {
-                        CountKuRequest();
-                        var url = "https://api-futures.kucoin.com/api/v1/contracts/" + KucoinPair(symbol);
-                        var resp = await _http.GetAsync(url, ct);
-                        if (resp.StatusCode == HttpStatusCode.TooManyRequests) { limited = true; break; }
-                        if (!resp.IsSuccessStatusCode) continue;
-                        await ParseKucoinContractAsync(symbol, await resp.Content.ReadAsStringAsync(ct));
+                        try
+                        {
+                            CountKuRequest();
+                            var url = "https://api-futures.kucoin.com/api/v1/contracts/" + KucoinPair(symbol);
+                            var resp = await _http.GetAsync(url, ct);
+                            if (resp.StatusCode == HttpStatusCode.TooManyRequests) { limited = true; break; }
+                            if (!resp.IsSuccessStatusCode) continue;
+                            await ParseKucoinContractAsync(symbol, await resp.Content.ReadAsStringAsync(ct));
+                        }
+                        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests) { limited = true; break; }
+                        catch (Exception) { }
                     }
-                    catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests) { limited = true; break; }
-                    catch (Exception) { }
+                    if (limited) OnKuLimited(); else OnKuSuccess();
                 }
-                if (limited) OnKuLimited(); else OnKuSuccess();
             }
             try { await Task.Delay(_kuIntervalMs, ct); } catch (OperationCanceledException) { return; }
         }

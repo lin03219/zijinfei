@@ -293,12 +293,21 @@
                     </StackPanel>
 
                 </GroupBox>
+
                 <GroupBox Header="网络代理" Foreground="#1E90FF" BorderBrush="#C0C0C0" Padding="6" Margin="0,0,0,6">
                     <StackPanel>
-                        <CheckBox Content="启用代理" IsChecked="{Binding ProxyEnabled}" Margin="0,3"/>
+                        <CheckBox Content="启用代理" IsChecked="{Binding ProxyEnabled}" Margin="0,3"
+                                  ToolTip="不勾选 = 直接使用 Windows 系统代理（推荐，一般不用动）。勾选后才会走下面填的地址。"/>
                         <StackPanel Orientation="Horizontal" Margin="0,3">
                             <TextBlock Text="地址:" VerticalAlignment="Center"/>
                             <TextBox Text="{Binding ProxyAddress}" Width="140" Margin="8,0,0,0"/>
+                            <Button Content="测试" FontSize="10" Padding="7,1" Margin="6,0,0,0"
+                                    Command="{Binding TestProxyCommand}"
+                                    ToolTip="用上面的地址真发一个请求到币安，验证通不通"/>
+                            <TextBlock Text="{Binding ProxyTestResult}" FontSize="10" Foreground="#888"
+                                       VerticalAlignment="Center" Margin="6,0,0,0" MaxWidth="110"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding ProxyTestResult}"/>
                         </StackPanel>
                     </StackPanel>
 
@@ -330,30 +339,6 @@
                             <TextBlock Grid.Column="2" Text="频率" FontSize="9" Foreground="#888" HorizontalAlignment="Center"/>
                             <TextBlock Grid.Column="4" Grid.ColumnSpan="2" Text="起始(分/秒)" FontSize="9" Foreground="#888" HorizontalAlignment="Center"/>
                             <TextBlock Grid.Column="7" Grid.ColumnSpan="2" Text="结束(分/秒)" FontSize="9" Foreground="#888" HorizontalAlignment="Center"/>
-                        </Grid>
-
-                        <!-- 币安 -->
-                        <Grid Margin="0,2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="36"/>
-                                <ColumnDefinition Width="22"/>
-                                <ColumnDefinition Width="32"/>
-                                <ColumnDefinition Width="8"/>
-                                <ColumnDefinition Width="42"/>
-                                <ColumnDefinition Width="42"/>
-                                <ColumnDefinition Width="14"/>
-                                <ColumnDefinition Width="42"/>
-                                <ColumnDefinition Width="42"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="币安" FontSize="10" VerticalAlignment="Center"/>
-                            <CheckBox Grid.Column="1" IsChecked="{Binding BinanceSettleEnabled}" VerticalAlignment="Center"/>
-                            <TextBox Grid.Column="2" Text="{Binding BinanceSettleInterval, UpdateSourceTrigger=PropertyChanged}" Width="28" Height="26" TextAlignment="Center" FontSize="10"/>
-                            <TextBlock Grid.Column="3" Text="s" FontSize="9" VerticalAlignment="Center" Foreground="#888"/>
-                            <ComboBox Grid.Column="4" SelectedItem="{Binding BinanceSettleStartMin, Mode=TwoWay}" ItemsSource="{Binding TimeOptions}" Width="40" Height="26" FontSize="10"/>
-                            <ComboBox Grid.Column="5" SelectedItem="{Binding BinanceSettleStartSec, Mode=TwoWay}" ItemsSource="{Binding TimeOptions}" Width="40" Height="26" FontSize="10"/>
-                            <TextBlock Grid.Column="6" Text="→" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            <ComboBox Grid.Column="7" SelectedItem="{Binding BinanceSettleEndMin, Mode=TwoWay}" ItemsSource="{Binding TimeOptions}" Width="40" Height="26" FontSize="10"/>
-                            <ComboBox Grid.Column="8" SelectedItem="{Binding BinanceSettleEndSec, Mode=TwoWay}" ItemsSource="{Binding TimeOptions}" Width="40" Height="26" FontSize="10"/>
                         </Grid>
 
                         <!-- BIT -->
@@ -404,29 +389,10 @@
                             <ComboBox Grid.Column="8" SelectedItem="{Binding OkxSettleEndSec, Mode=TwoWay}" ItemsSource="{Binding TimeOptions}" Width="40" Height="26" FontSize="10"/>
                         </Grid>
 
-                        <!-- KU -->
-                        <Grid Margin="0,2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="36"/>
-                                <ColumnDefinition Width="22"/>
-                                <ColumnDefinition Width="32"/>
-                                <ColumnDefinition Width="8"/>
-                                <ColumnDefinition Width="42"/>
-                                <ColumnDefinition Width="42"/>
-                                <ColumnDefinition Width="14"/>
-                                <ColumnDefinition Width="42"/>
-                                <ColumnDefinition Width="42"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="KU" FontSize="10" VerticalAlignment="Center"/>
-                            <CheckBox Grid.Column="1" IsChecked="{Binding KucoinSettleEnabled}" VerticalAlignment="Center"/>
-                            <TextBox Grid.Column="2" Text="{Binding KucoinSettleInterval, UpdateSourceTrigger=PropertyChanged}" Width="28" Height="26" TextAlignment="Center" FontSize="10"/>
-                            <TextBlock Grid.Column="3" Text="s" FontSize="9" VerticalAlignment="Center" Foreground="#888"/>
-                            <ComboBox Grid.Column="4" SelectedItem="{Binding KucoinSettleStartMin, Mode=TwoWay}" ItemsSource="{Binding TimeOptions}" Width="40" Height="26" FontSize="10"/>
-                            <ComboBox Grid.Column="5" SelectedItem="{Binding KucoinSettleStartSec, Mode=TwoWay}" ItemsSource="{Binding TimeOptions}" Width="40" Height="26" FontSize="10"/>
-                            <TextBlock Grid.Column="6" Text="→" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                            <ComboBox Grid.Column="7" SelectedItem="{Binding KucoinSettleEndMin, Mode=TwoWay}" ItemsSource="{Binding TimeOptions}" Width="40" Height="26" FontSize="10"/>
-                            <ComboBox Grid.Column="8" SelectedItem="{Binding KucoinSettleEndSec, Mode=TwoWay}" ItemsSource="{Binding TimeOptions}" Width="40" Height="26" FontSize="10"/>
-                        </Grid>
+                        <!-- 币安 / KU 两行已删（2026-10-09）：
+                             这两家的结算周期现在由程序自己算 —— 币安用「下次结算时间 − 服务器时间」
+                             本地推断，KuCoin 走共享轮询 —— 这份配置它们根本不读，
+                             留着只会让人以为改了有用。appsettings 里的字段保留，老配置不受影响。 -->
 
                         <TextBlock Text="留空起始/结束 = 全时段持续采集" FontSize="9" Foreground="#AAA" Margin="0,6,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
@@ -436,32 +402,23 @@
                 <GroupBox Header="采集设置" Foreground="#1E90FF" BorderBrush="#C0C0C0" Padding="6" Margin="0,6,0,0">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,3">
-                            <TextBlock Text="币安轮询:" VerticalAlignment="Center" Width="65"/>
-                            <TextBox Text="{Binding BinancePollingInterval, UpdateSourceTrigger=PropertyChanged}" Width="45" Height="26" TextAlignment="Center" VerticalAlignment="Center"/>
-                            <TextBlock Text="秒" VerticalAlignment="Center" Margin="3,0,0,0" Foreground="#888888"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,3">
-                            <TextBlock Text="KU资金费:" VerticalAlignment="Center" Width="65"/>
-                            <TextBox Text="{Binding KucoinPollingInterval, UpdateSourceTrigger=PropertyChanged}" Width="45" Height="26" TextAlignment="Center" VerticalAlignment="Center"/>
-                            <TextBlock Text="秒" VerticalAlignment="Center" Margin="3,0,0,0" Foreground="#888888"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,3">
-                            <TextBlock Text="KU溢价:" VerticalAlignment="Center" Width="65"/>
-                            <TextBox Text="{Binding KucoinPremiumPollingInterval, UpdateSourceTrigger=PropertyChanged}" Width="45" Height="26" TextAlignment="Center" VerticalAlignment="Center"/>
-                            <TextBlock Text="秒" VerticalAlignment="Center" Margin="3,0,0,0" Foreground="#888888"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,3">
                             <TextBlock Text="记录上限:" VerticalAlignment="Center" Width="65"/>
                             <TextBox Text="{Binding MaxRateRows, UpdateSourceTrigger=PropertyChanged}" Width="45" Height="26" TextAlignment="Center" VerticalAlignment="Center"/>
                             <TextBlock Text="条" VerticalAlignment="Center" Margin="3,0,0,0" Foreground="#888888"/>
                         </StackPanel>
+
+                        <!-- 币安轮询 / KU资金费 / KU溢价 三项已删（2026-10-09）：
+                             抓取频率已改由程序自适应（正常 3 秒一轮，撞限流逐步放慢到最多 60 秒），
+                             那三个框填了不生效。appsettings 里的字段保留，老配置不受影响。 -->
+                        <TextBlock Text="抓取频率自动调：正常 3 秒一轮，被限流则逐步放慢（最多 60 秒）"
+                                   FontSize="9" Foreground="#AAAAAA" Margin="0,4,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
 
                 </GroupBox>
 
                 <GroupBox Header="链上监控" Foreground="#1E90FF" BorderBrush="#C0C0C0" Padding="6" Margin="0,6,0,0">
                     <GroupBox.ToolTip>
-                        <ToolTip Content="地址表随程序发布，免密钥、离线可用。热钱包/归集代表交易所自身动作，计入主指标；每用户充值地址（散户）与做市商动作都单列统计，不冲淡净额。"/>
+                        <ToolTip Content="地址表每周自动更新（也可点右侧按钮手动更新），免密钥。热钱包/归集代表交易所自身动作，计入主指标；每用户充值地址（散户）与做市商动作都不冲淡净额。"/>
                     </GroupBox.ToolTip>
                     <StackPanel>
                         <Grid Margin="0,1">
@@ -483,20 +440,22 @@
                             <TextBlock Text="USD" VerticalAlignment="Center" Margin="4,0,0,0" FontSize="10" Foreground="#888888"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                            <Button Content="更新地址表" Width="78" Height="24" FontSize="10" Click="RefreshLabels_Click"/>
+                            <Button Content="更新地址表" Width="78" Height="24" FontSize="10" Click="RefreshLabels_Click"
+                                    ToolTip="从 GitHub 拉最新地址表（约 12MB，只在内存解析、不落盘）；程序每周也会自动更新一次"/>
                             <TextBlock x:Name="LabelHint" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="10"
                                        Foreground="#888888" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,5,0,1">
                             <CheckBox Content="净额只算热钱包/归集" IsChecked="{Binding ChainHotOnly}" FontSize="10" VerticalAlignment="Center"/>
-                            <TextBlock Text="散户充值恒定显示并单列" FontSize="9" Foreground="#AAAAAA"
+                            <TextBlock Text="散户充值不计入净额" FontSize="9" Foreground="#AAAAAA"
                                        Margin="10,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                         <TextBlock Text="阈值参考：大盘币 $100K~$500K，中小市值币 $10K~$50K" FontSize="9" Foreground="#AAA" TextWrapping="Wrap" Margin="0,3,0,0"/>
                         <StackPanel Orientation="Horizontal" Margin="0,3,0,1">
-                            <TextBlock Text="回溯" VerticalAlignment="Center" Width="62" FontSize="10" Foreground="#888"/>
-                            <TextBox Text="{Binding ChainBackfillHours, UpdateSourceTrigger=PropertyChanged}" Width="45" Height="24" FontSize="10" TextAlignment="Center"/>
-                            <TextBlock Text="小时（0=不回溯；攒够 200 条即停）" VerticalAlignment="Center" Margin="4,0,0,0" FontSize="9" Foreground="#AAAAAA"/>
+                            <TextBlock Text="保留" VerticalAlignment="Center" Width="62" FontSize="10" Foreground="#888"
+                                       ToolTip="本地最多保留多少天的链上明细。约 4.7MB/天，15 天约 70MB。&#10;补历史只在币加入坑位那一刻做一次（免费节点最多给约 24 小时），之后靠实时订阅累积。"/>
+                            <TextBox Text="{Binding ChainRetainDays, UpdateSourceTrigger=PropertyChanged}" Width="45" Height="24" FontSize="10" TextAlignment="Center"/>
+                            <TextBlock Text="天（本地最多留多久，默认 15；约 4.7MB/天）" VerticalAlignment="Center" Margin="4,0,0,0" FontSize="9" Foreground="#AAAAAA"/>
                         </StackPanel>
                     </StackPanel>
                 </GroupBox>

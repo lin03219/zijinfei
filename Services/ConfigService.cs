@@ -32,7 +32,12 @@ public static class ConfigService
         {
             try { File.AppendAllText(ConfigPath + ".log", $"[{DateTime.Now:HH:mm:ss}] Load失败: {ex.GetType().Name} - {ex.Message}{Environment.NewLine}"); } catch { }
         }
-        return new AppConfig();
+
+        // 首次运行（或配置文件丢了）：主动写出一份默认配置，
+        // 这样用户拿到 exe 后能直接编辑它填 API Key / 飞书地址，而不是面对一个空目录无从下手。
+        var fresh = new AppConfig();
+        try { Save(fresh); } catch { }
+        return fresh;
     }
 
     public static void Save(AppConfig config)

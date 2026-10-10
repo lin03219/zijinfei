@@ -141,8 +141,17 @@ public partial class DatabaseService
         return list;
     }
 
-    /// <summary>清掉超过 days 天的链上明细，避免库无限增长</summary>
-    public void CleanOldChainEvents(int days = 7)
+    /// <summary>
+    /// 清掉超过 days 天的链上明细，避免库无限增长。返回删除的行数。
+    ///
+    /// ⚠️ 删完必须 VACUUM —— SQLite 的 DELETE 只把空间标记成「可复用」，**db 文件不会变小**，
+    /// 只有 VACUUM 会重建文件真正把磁盘还回去（本机几 MB 的库，VACUUM 不到 1 秒）。
+    /// </summary>
+    /// <summary>
+    /// 该币在该链上已存的最大块号（0 = 一条都没有）。**增量补数据据此只补缺口** ——
+    /// 软件常驻时缺口往往只有几十块，几片就补完，请求量小、也不容易撞限流。
+    /// </summary>
+    public ulong GetLastChainBlock(string symbol, string chainKey)
     {
         try
         {
@@ -150,10 +159,30 @@ public partial class DatabaseService
             {
                 using var conn = new SqliteConnection(_connectionString);
                 conn.Open();
-                conn.Execute("DELETE FROM ChainTransferEvents WHERE OccurredAt < datetime('now','localtime',@d)",
-                    new { d = $"-{days} days" });
+                var v = conn.ExecuteScalar<long>(
+                    "SELECT COALESCE(MAX(BlockNumber), 0) FROM ChainTransferEvents WHERE Symbol = @s AND ChainKey = @c",
+                    new { s = (symbol ?? "").ToUpperInvariant().Trim(), c = chainKey ?? "" });
+                return v > 0 ? (ulong)v : 0UL;
             }
         }
-        catch { }
+        catch { return 0UL; }
+    }
+
+    public int CleanOldChainEvents(int days = 7)
+    {
+        try
+        {
+            lock (_chainDbLock)
+            {
+                using var conn = new SqliteConnection(_connectionString);
+                conn.Open();
+                var deleted = conn.Execute(
+                    "DELETE FROM ChainTransferEvents WHERE OccurredAt < datetime('now','localtime',@d)",
+                    new { d = $"-{days} days" });
+                if (deleted > 0) conn.Execute("VACUUM");
+                return deleted;
+            }
+        }
+        catch { return 0; }
     }
 }

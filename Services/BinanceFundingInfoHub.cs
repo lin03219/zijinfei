@@ -39,6 +39,12 @@ public class BinanceFundingInfoHub : IDisposable
     private bool _pending;
     private bool _needRetry;
     private bool _disposed;
+
+    /// <summary>在途请求期间又收到「立刻查」的信号 → 让它完成后再补一次（否则拿到的是变化前的旧值）。</summary>
+    private bool _recheckQueued;
+
+    /// <summary>下一次检查跳过 30 秒最小间隔（只用于「明确看到变化信号」这一条路径）。</summary>
+    private bool _forceNext;
     private DateTime _lastSuccessTime = DateTime.MinValue;
     private DateTime _lastAttemptTime = DateTime.MinValue;
 
@@ -83,14 +89,30 @@ public class BinanceFundingInfoHub : IDisposable
     /// <summary>检测到 nextFundingTime 跳变时调用。请求在途、或距上次尝试不足 30 秒时会并入下一次。</summary>
     public void RequestCheck() => TryStartCheck();
 
+    /// <summary>
+    /// 明确看到「周期可能变了」的信号时调用 —— **跳过 30 秒最小间隔**。
+    /// 与 <see cref="RequestCheck"/> 的区别：那个是顺便核实；这个是"我刚看到可疑信号，立刻查一次"。
+    /// 若已有请求在途，会排队让它完成后再补一次（避免拿到的还是变化前的旧值）。
+    /// </summary>
+    public void RequestCheckNow()
+    {
+        lock (_lock)
+        {
+            if (_pending) { _recheckQueued = true; return; }
+            _forceNext = true;
+        }
+        TryStartCheck();
+    }
+
     private void PollDue()
     {
         bool due;
         lock (_lock)
         {
-            due = _needRetry
-                ? (DateTime.Now - _lastAttemptTime) >= RetryDelay
-                : (DateTime.Now - _lastSuccessTime) >= FallbackPeriod;
+            due = _forceNext
+                || (_needRetry
+                    ? (DateTime.Now - _lastAttemptTime) >= RetryDelay
+                    : (DateTime.Now - _lastSuccessTime) >= FallbackPeriod);
         }
         if (due) TryStartCheck();
     }
@@ -100,7 +122,8 @@ public class BinanceFundingInfoHub : IDisposable
         lock (_lock)
         {
             if (_disposed || _pending || _symbols.Count == 0) return;
-            if ((DateTime.Now - _lastAttemptTime) < MinRequestGap) return;
+            if (!_forceNext && (DateTime.Now - _lastAttemptTime) < MinRequestGap) return;
+            _forceNext = false;
             _pending = true;
             _lastAttemptTime = DateTime.Now;
         }
@@ -110,6 +133,7 @@ public class BinanceFundingInfoHub : IDisposable
     private async Task RunCheckAsync()
     {
         string[] targets;
+        bool reforced;
         lock (_lock) targets = _symbols.ToArray();
 
         try
@@ -144,7 +168,17 @@ public class BinanceFundingInfoHub : IDisposable
             {
                 _pending = false;
                 _needRetry = false;
-                _lastSuccessTime = DateTime.Now;
+                if (_recheckQueued)
+                {
+                    // 在途期间又来了「立刻查」的信号 → 不刷新成功时间，改成立刻再查一次
+                    _recheckQueued = false;
+                    _forceNext = true;
+                }
+                else
+                {
+                    _lastSuccessTime = DateTime.Now;
+                }
+                reforced = _forceNext;
             }
 
             foreach (var sym in targets)
@@ -152,6 +186,8 @@ public class BinanceFundingInfoHub : IDisposable
                 if (map.TryGetValue(sym + "USDT", out var info))
                     OnInstrumentInfoUpdated?.Invoke(sym, info.Interval, info.Cap);
             }
+            if (reforced)
+                OnLog?.Invoke($"[币安] 结算周期已核实（{targets.Length} 个币 / 全量 {map.Count} 条）");
         }
         catch (Exception ex)
         {

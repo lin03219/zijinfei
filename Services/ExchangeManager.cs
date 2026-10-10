@@ -39,8 +39,12 @@ public class ExchangeManager : IDisposable
     private Views.RateLimitWindow? _rateLimitWindow;
     private readonly BinanceFundingInfoHub _fundingHub;
     private readonly ChainMonitorService? _chainMonitor;
+    private readonly PremiumHistoryStore _premiumHistory = new();
     public ObservableCollection<CoinSlot> Slots { get; } = new();
     public event Action<string>? OnLog;
+
+    /// <summary>溢价历史（纯内存，右键「溢价走势」窗口读它）。币移出坑位即清空，不落库。</summary>
+    public PremiumHistoryStore PremiumHistory => _premiumHistory;
 
     /// <summary>链上监控服务；配置里关闭时为 null</summary>
     public ChainMonitorService? ChainMonitor => _chainMonitor;
@@ -98,6 +102,7 @@ public class ExchangeManager : IDisposable
                 }));
             };
             _chainMonitor.Start();
+            _chainMonitor.EnsureLabelTableFresh();   // 地址表超 7 天没更新就后台自动拉一次
             _chainMonitor.OnSymbolReady += (sym, count) =>
             {
                 // 解析完成：点亮信号栏并清掉"解析中"提示
@@ -252,6 +257,8 @@ public class ExchangeManager : IDisposable
                     HandleRateWithHealth(symbol, "币安", r, n, t);
                 };
                 conn.Binance.OnPriceUpdated += (ex, m, idx) => UpdateSlotPrice(symbol, ex, m, idx);
+                // 跳变时本地推断出的周期：立即更新界面（cap 传 null = 不动已有费率上限，等 hub 核实）
+                conn.Binance.OnIntervalInferred += (sym, hours) => UpdateSlotInstrumentInfo(sym, "币安", hours, null);
                 conn.Binance.Connect(symbol);
                 // 交给共享中枢统一查询周期（全量接口，多币共用一次请求）
                 _fundingHub.AddSymbol(symbol);
@@ -457,6 +464,9 @@ public class ExchangeManager : IDisposable
 
     private void UpdateSlotPrice(string symbol, string exchange, decimal mark, decimal index)
     {
+        // 顺手留一份到共享价格簿：指数成分窗口等可以直接复用，不用各自再发一遍价格请求
+        SharedPriceBook.Update(exchange, symbol, mark, index);
+
         lock (_uiLock)
             _pendingPrices[$"{symbol}|{exchange}"] = (mark, index);
         ScheduleUiFlush();
@@ -472,6 +482,7 @@ public class ExchangeManager : IDisposable
         _sharedPoller.RemoveSymbol(symbol);
         _fundingHub.RemoveSymbol(symbol);
         _chainMonitor?.RemoveSymbol(symbol);
+        _premiumHistory.Remove(symbol);   // 溢价历史跟着币走：移出坑位即清空（老板要求）
         if (_connections.TryGetValue(symbol, out var conn))
         {
             conn.Dispose();
@@ -484,6 +495,52 @@ public class ExchangeManager : IDisposable
             foreach (var k in _pendingRates.Keys.Where(k => k.StartsWith(prefix)).ToList()) _pendingRates.Remove(k);
             foreach (var k in _pendingPrices.Keys.Where(k => k.StartsWith(prefix)).ToList()) _pendingPrices.Remove(k);
             foreach (var k in _pendingInstruments.Keys.Where(k => k.StartsWith(prefix)).ToList()) _pendingInstruments.Remove(k);
+        }
+    }
+
+    /// <summary>
+    /// 数据源开关改了之后**立即重连**现有坑位（2026-10-09 加）。
+    ///
+    /// 为什么需要它：那四个开关只在 <see cref="InitSymbolAsync"/> 里被读一次（= 往坑位加币那一刻）。
+    /// 改完设置如果不重连，已经在坑位里的币会一直连着旧的那几家 —— 看起来就像开关是摆设。
+    /// 保存设置时由 SettingsViewModel.OnDataSourceChanged 触发。
+    ///
+    /// 刻意**不重建 CoinSlot**：币种级的告警声音/阈值存在 slot 上（CoinAlertWindow 能改），
+    /// 重建 slot 会把它们弄丢。所以这里只拆连接、保留坑位对象。
+    ///
+    /// 也刻意**不重跑 InitSymbolAsync**：那一步会重新查结算信息（走网络、限流时能卡很久），
+    /// 而开关只决定"连哪几家"，用不着再查一遍。
+    ///
+    /// 代价：这一两秒内费率暂停更新，随后按新开关重新拉 —— 比"改完必须重启"划算得多。
+    /// </summary>
+    public void ReapplyDataSources()
+    {
+        foreach (var slot in Slots.ToList())
+        {
+            var symbol = slot.Symbol;
+            if (!_connections.TryGetValue(symbol, out var conn)) continue;
+
+            // 1) 断掉现有连接（币安/BIT 的 WS、OK 的 WS）。
+            //    OK / KU 的 REST 那一路归共享轮询器管，它每轮开始时自己看开关，这里不用动。
+            try { conn.Dispose(); } catch { }
+            // 币安还挂着一个共享中枢（按币登记），先摘掉，免得重连时重复登记
+            try { _fundingHub.RemoveSymbol(symbol); } catch { }
+
+            // 2) 按**新开关**重建
+            var fresh = new SlotConnections();
+            _connections[symbol] = fresh;
+
+            var connected = new List<string>();
+            if (_config.BinanceEnabled) ConnectExchange(symbol, fresh, "币安", connected, slot);
+            if (_config.BybitEnabled) ConnectExchange(symbol, fresh, "BIT", connected, slot);
+            if (_config.OkxEnabled) ConnectExchange(symbol, fresh, "OK", connected, slot);
+            if (_config.KucoinEnabled) connected.Add("KU");
+
+            // 3) 丢掉旧费率显示 —— 被关掉的那家不该继续挂着上一次的数值。
+            //    Clear() 只清运行时数据，不碰币种级的告警设置，也不会清结算周期。
+            slot.Clear();
+
+            OnLog?.Invoke($"{symbol} 已按新的数据源开关重连（{(connected.Count > 0 ? string.Join("、", connected) : "全部关闭")}）");
         }
     }
 
@@ -588,6 +645,16 @@ public class ExchangeManager : IDisposable
                     var alertMsg = _alertEngine.CheckPremiumAndAlert(symbol, exchange, -premium.Value, slot, _config.FeishuReminderInterval);
                     if (alertMsg != null) OnLog?.Invoke(alertMsg);
                 }
+            }
+
+            // 溢价历史采样（纯内存，给右键「溢价走势」窗口用）。
+            // 这里是 UI 线程的合并刷新点，天然就是"随时最新"；store 内部自己按 1 秒节流。
+            foreach (var sym in prices.Keys
+                         .Select(k => k.Substring(0, k.IndexOf('|')))
+                         .Distinct())
+            {
+                var slot = Slots.FirstOrDefault(s => s.Symbol == sym);
+                if (slot != null) _premiumHistory.Record(slot);
             }
         }
 

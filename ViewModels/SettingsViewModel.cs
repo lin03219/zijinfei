@@ -16,6 +16,9 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private int _maxRateRows;
     [ObservableProperty] private bool _proxyEnabled;
     [ObservableProperty] private string _proxyAddress = "127.0.0.1:7890";
+
+    /// <summary>「测试」按钮的结果文字（连通 / 耗时 / 失败原因）。</summary>
+    [ObservableProperty] private string _proxyTestResult = "";
     [ObservableProperty] private bool _binanceEnabled;
     [ObservableProperty] private bool _bybitEnabled;
     [ObservableProperty] private bool _okxEnabled;
@@ -153,6 +156,14 @@ public partial class SettingsViewModel : ObservableObject
     }
 
     public event Action? OnProxyConfigChanged;
+
+    /// <summary>
+    /// 数据源开关（币安 / BIT / OK / KU）变了。
+    /// 这四个开关只在「往坑位加币」那一刻被读一次，改完必须重连现有坑位才生效 ——
+    /// 否则关掉一家得等到重启才看得出来（2026-10-09）。
+    /// </summary>
+    public event Action? OnDataSourceChanged;
+
     /// <summary>记录上限变更通知（参数为最新上限）</summary>
     public event Action<int>? OnMaxRateRowsLimitChanged;
 
@@ -183,6 +194,13 @@ public partial class SettingsViewModel : ObservableObject
         set { _config.ChainBackfillHours = value; OnPropertyChanged(); }
     }
 
+    /// <summary>链上明细本地保留天数（默认 15）</summary>
+    public int ChainRetainDays
+    {
+        get => _config.ChainRetainDays;
+        set { _config.ChainRetainDays = value < 1 ? 1 : value; OnPropertyChanged(); }
+    }
+
     public string ChainLabelInfo => Services.ChainMonitorService.LabelTableInfo();
 
     public void RefreshLabelInfo() => OnPropertyChanged(nameof(ChainLabelInfo));
@@ -196,10 +214,17 @@ public partial class SettingsViewModel : ObservableObject
         _config.MaxRateRows = MaxRateRows;
         _config.ProxyEnabled = ProxyEnabled;
         _config.ProxyAddress = ProxyAddress;
+
+        // 数据源开关：先记下**改之前**的状态，存完再对比 —— 变了就让主窗口把现有坑位重连一遍。
+        // 不对比的话每次点保存都会重连一次，白白断几秒费率（2026-10-09）。
+        var dsBefore = $"{_config.BinanceEnabled}|{_config.BybitEnabled}|{_config.OkxEnabled}|{_config.KucoinEnabled}";
         _config.BinanceEnabled = BinanceEnabled;
         _config.BybitEnabled = BybitEnabled;
         _config.OkxEnabled = OkxEnabled;
         _config.KucoinEnabled = KucoinEnabled;
+        var dsAfter = $"{BinanceEnabled}|{BybitEnabled}|{OkxEnabled}|{KucoinEnabled}";
+        var dataSourceChanged = dsBefore != dsAfter;
+
         _config.BinanceApiKey = BinanceApiKey;
         _config.BinanceApiSecret = BinanceApiSecret;
         _config.BybitApiKey = BybitApiKey;
@@ -261,6 +286,8 @@ public partial class SettingsViewModel : ObservableObject
         ConfigService.Save(_config);
         try { OnProxyConfigChanged?.Invoke(); } catch { }
         try { OnMaxRateRowsLimitChanged?.Invoke(MaxRateRows); } catch { }
+        // 数据源开关变了 → 让主窗口把现有坑位按新开关重连一遍（不这么做就得等重启才生效）
+        if (dataSourceChanged) { try { OnDataSourceChanged?.Invoke(); } catch { } }
 
         foreach (var win in System.Windows.Application.Current.Windows)
         {
@@ -316,5 +343,40 @@ public partial class SettingsViewModel : ObservableObject
         KucoinSettleEnabled = true; KucoinSettleInterval = 1;
         KucoinSettleStartMin = "00"; KucoinSettleStartSec = "00";
         KucoinSettleEndMin = "59"; KucoinSettleEndSec = "59";
+    }
+
+    /// <summary>
+    /// 测试代理能否连通币安 —— 用当前填的地址真发一个最小请求（/fapi/v1/time）。
+    /// 地址留空则测直连（走系统代理）。这样"地址填得对不对"一眼可验，
+    /// 不用改完配置重启再试（2026-10-01 加）。
+    /// </summary>
+    [RelayCommand]
+    private async System.Threading.Tasks.Task TestProxy()
+    {
+        var addr = (ProxyAddress ?? "").Trim();
+        ProxyTestResult = "测试中…";
+        try
+        {
+            var handler = new System.Net.Http.HttpClientHandler();
+            if (addr.Length > 0)
+            {
+                handler.Proxy = new System.Net.WebProxy(addr);
+                handler.UseProxy = true;
+            }
+            using var http = new System.Net.Http.HttpClient(handler)
+            {
+                Timeout = System.TimeSpan.FromSeconds(8)
+            };
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var resp = await http.GetAsync("https://fapi.binance.com/fapi/v1/time");
+            sw.Stop();
+            ProxyTestResult = resp.IsSuccessStatusCode
+                ? $"✓ 连通 {sw.ElapsedMilliseconds}ms"
+                : $"✗ HTTP {(int)resp.StatusCode}";
+        }
+        catch (System.Exception ex)
+        {
+            ProxyTestResult = "✗ 连不上：" + ex.Message;
+        }
     }
 }

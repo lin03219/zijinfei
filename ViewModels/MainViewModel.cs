@@ -59,6 +59,9 @@ public partial class MainViewModel : ObservableObject
         _exchangeManager = exchangeManager;
         _db = db;
 
+        InitIndexAlert();       // 指数成分变化的飞书提醒（后台定时检测，间隔在设置里配）
+        InitDbMaintenance();    // 数据库维护：启动时 + 每 6 小时检查，清过期的链上明细并回收磁盘
+
         _exchangeManager.OnLog += msg => Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             if (msg.Contains("[币安]")) BinanceStatus = msg;
@@ -108,6 +111,9 @@ public partial class MainViewModel : ObservableObject
         var vm = new SettingsViewModel(_config);
         // 记录上限保存后立即对所有坑位生效（含裁剪），无需重启或重推币
         vm.OnMaxRateRowsLimitChanged += limit => _exchangeManager.SetMaxRows(limit);
+        // 数据源开关保存后立刻重连现有坑位 —— 那四个开关只在「往坑位加币」那一刻被读一次，
+        // 不重连的话关掉一家得等重启才看得出来（2026-10-09）
+        vm.OnDataSourceChanged += () => _exchangeManager.ReapplyDataSources();
         new Views.SettingsWindow { DataContext = vm, Owner = Application.Current.MainWindow }.ShowDialog();
     }
 
@@ -156,6 +162,28 @@ public partial class MainViewModel : ObservableObject
             DataContext = new HistoryViewModel(_config, symbol ?? "", true),
             Owner = Application.Current.MainWindow
         }.ShowDialog();
+    }
+
+    /// <summary>打开「指数成分」窗口（坑位按钮用，指定币种）。</summary>
+    [RelayCommand]
+    private void OpenSlotIndex(string symbol)
+    {
+        if (string.IsNullOrWhiteSpace(symbol)) return;
+        new Views.IndexConstituentsWindow(symbol.ToUpperInvariant().Trim(), _config)
+        {
+            Owner = Application.Current.MainWindow
+        }.Show();
+    }
+
+    /// <summary>顶部入口：用输入框里的币种查指数成分；输入框空着也允许打开（窗口里有输入框）。</summary>
+    [RelayCommand]
+    private void OpenIndexFromInput()
+    {
+        var sym = (InputSymbol ?? "").Trim().ToUpperInvariant();
+        new Views.IndexConstituentsWindow(sym, _config)
+        {
+            Owner = Application.Current.MainWindow
+        }.Show();
     }
 
     /// <summary>打开链上大额转账监控窗口（可带币种聚焦）</summary>

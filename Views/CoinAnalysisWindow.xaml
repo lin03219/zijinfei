@@ -1,13 +1,38 @@
 ﻿<Window x:Class="FundingRateMonitor.Views.CoinAnalysisWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:converters="clr-namespace:FundingRateMonitor.Converters"
-        Title="币种分析" Height="680" Width="520"
-        MinHeight="580" MinWidth="460"
+        Title="{Binding WindowTitle}" Height="700" Width="580"
+        MinHeight="600" MinWidth="520"
         WindowStartupLocation="CenterOwner"
         Background="#F0F2F5">
 
     <Window.Resources>
         <converters:BoolToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- 悬停解释气泡：白底 + 细边框 + 圆角，与卡片同一套语言，不加阴影。
+             内层必须是 TextBlock + MaxWidth + Wrap —— ToolTip 若直接放字符串，
+             长文案会横向拉成一条长线铺满屏幕。 -->
+        <Style x:Key="HintTip" TargetType="ToolTip">
+            <Setter Property="HasDropShadow" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToolTip">
+                        <Border Background="#FFFFFF" BorderBrush="#D8D6CE" BorderThickness="0.5"
+                                CornerRadius="8" Padding="9,7">
+                            <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                                       TextWrapping="Wrap" MaxWidth="238" FontSize="12"
+                                       LineHeight="19" Foreground="#666666"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 可悬停标签：延迟 600ms —— 盯盘时鼠标一直在动，默认 400 太灵敏会乱弹 -->
+        <Style x:Key="HintLbl" TargetType="TextBlock">
+            <Setter Property="ToolTipService.InitialShowDelay" Value="600"/>
+            <Setter Property="ToolTipService.ShowDuration" Value="30000"/>
+        </Style>
     </Window.Resources>
 
     <Grid Margin="10">
@@ -16,68 +41,63 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- ===== 输入栏 ===== -->
+        <!-- ===== 输入栏（两个模式共用） ===== -->
         <Border Grid.Row="0" Background="#FFFFFF" CornerRadius="8" Padding="10" Margin="0,0,0,8">
             <Grid>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="币种" Foreground="#666" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <TextBox Text="{Binding Symbol, UpdateSourceTrigger=PropertyChanged}"
-                             Width="90" Height="30" FontSize="13" FontWeight="Bold"
-                             Padding="8,0" CharacterCasing="Upper"
+                             Width="78" Height="28" FontSize="13" FontWeight="Bold"
+                             Padding="8,0" CharacterCasing="Upper" VerticalContentAlignment="Center"
                              Background="#F5F5F5" BorderBrush="#DDD"/>
-                    <Button Content="分析" Width="60" Height="30" Margin="10,0,0,0"
-                            Command="{Binding AnalyzeCommand}"
-                            FontSize="12" FontWeight="Bold" Foreground="#FFF"
-                            Background="#4A90D9" BorderThickness="0" Cursor="Hand">
-                        <Button.Resources>
-                            <Style TargetType="Border">
-                                <Setter Property="CornerRadius" Value="6"/>
-                            </Style>
-                        </Button.Resources>
-                    </Button>
-                    <Button Content="持有" Width="60" Height="30" Margin="6,0,0,0"
-                            Command="{Binding QueryHolderCommand}"
-                            FontSize="12" FontWeight="Bold" Foreground="#FFF"
-                            Background="#34A853" BorderThickness="0" Cursor="Hand">
-                        <Button.Resources>
-                            <Style TargetType="Border">
-                                <Setter Property="CornerRadius" Value="6"/>
-                            </Style>
-                        </Button.Resources>
-                    </Button>
+                    <!-- 窗内切换：外面点哪个按钮进来就是哪个模式，这里可以再切 -->
+                    <Border Background="#F1EFE8" CornerRadius="5" Padding="2" Margin="10,0,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="分析" Command="{Binding SwitchToAnalyzeCommand}"
+                                    FontSize="11" Padding="11,3" BorderThickness="0" Cursor="Hand"
+                                    Background="{Binding AnalyzeTabBg, Converter={StaticResource StringToBrush}}"
+                                    Foreground="{Binding AnalyzeTabFg, Converter={StaticResource StringToBrush}}">
+                                <Button.Resources>
+                                    <Style TargetType="Border"><Setter Property="CornerRadius" Value="3"/></Style>
+                                </Button.Resources>
+                            </Button>
+                            <Button Content="持有" Command="{Binding SwitchToHolderCommand}"
+                                    FontSize="11" Padding="11,3" BorderThickness="0" Cursor="Hand"
+                                    Background="{Binding HolderTabBg, Converter={StaticResource StringToBrush}}"
+                                    Foreground="{Binding HolderTabFg, Converter={StaticResource StringToBrush}}">
+                                <Button.Resources>
+                                    <Style TargetType="Border"><Setter Property="CornerRadius" Value="3"/></Style>
+                                </Button.Resources>
+                            </Button>
+                            <Button Content="主力" Command="{Binding RunMainForceCommand}"
+                                    FontSize="11" Padding="11,3" BorderThickness="0" Cursor="Hand"
+                                    Background="{Binding MainForceTabBg, Converter={StaticResource StringToBrush}}"
+                                    Foreground="{Binding MainForceTabFg, Converter={StaticResource StringToBrush}}"
+                                    ToolTip="拉币安公开数据算：庄家成本 / 当前阶段 / 砸盘分档 / 命门四格。点击才跑，60 秒内不重复请求">
+                                <Button.Resources>
+                                    <Style TargetType="Border"><Setter Property="CornerRadius" Value="3"/></Style>
+                                </Button.Resources>
+                            </Button>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
                 <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal">
                     <TextBlock Text="加载中..." Foreground="#FF6600" FontSize="11" Margin="0,0,8,0"
                                Visibility="{Binding IsAnalyzing, Converter={StaticResource BoolToVis}}"/>
-                    <TextBlock Text="{Binding Status}" Foreground="#999" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Status}" Foreground="#999" FontSize="11"
+                               TextTrimming="CharacterEllipsis" MaxWidth="170"/>
                 </StackPanel>
             </Grid>
         </Border>
-        <!-- ===== 结果区 ===== -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <ScrollViewer.Style>
-                <Style TargetType="ScrollViewer">
-                    <Setter Property="Visibility" Value="Collapsed"/>
-                    <Style.Triggers>
-                        <MultiDataTrigger>
-                            <MultiDataTrigger.Conditions>
-                                <Condition Binding="{Binding HasResult}" Value="True"/>
-                            </MultiDataTrigger.Conditions>
-                            <Setter Property="Visibility" Value="Visible"/>
-                        </MultiDataTrigger>
-                        <MultiDataTrigger>
-                            <MultiDataTrigger.Conditions>
-                                <Condition Binding="{Binding HasHolderResult}" Value="True"/>
-                            </MultiDataTrigger.Conditions>
-                            <Setter Property="Visibility" Value="Visible"/>
-                        </MultiDataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </ScrollViewer.Style>
+
+        <!-- ==================== 分析模式 ==================== -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                      Visibility="{Binding IsAnalyzeMode, Converter={StaticResource BoolToVis}}">
             <StackPanel>
 
                 <!-- ===== 综合研判卡片 ===== -->
-                <Border CornerRadius="10" Padding="16,14" Margin="0,0,0,8" Background="#FFFFFF">
+                <Border CornerRadius="10" Padding="16,14" Margin="0,0,0,8" Background="#FFFFFF"
+                        Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -86,29 +106,10 @@
                         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
                             <TextBlock Text="{Binding Result.Symbol}" Foreground="#333" FontSize="14" FontWeight="Bold"/>
                             <TextBlock Text="{Binding Result.Price, StringFormat='  ${0:F4}'}" Foreground="#555" FontSize="14"/>
-                            <Border CornerRadius="3" Padding="5,2" Margin="8,0,0,0">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="Background" Value="#E8F5E9"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Result.Change24h}" Value="0">
-                                                <Setter Property="Background" Value="#F5F5F5"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                                <TextBlock Text="{Binding Result.Change24h, StringFormat={}{0:+0.00;-0.00}%}" FontSize="12" FontWeight="Bold">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="#00A000"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Result.Change24h}" Value="0">
-                                                    <Setter Property="Foreground" Value="#999"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
+                            <Border CornerRadius="3" Padding="5,2" Margin="8,0,0,0"
+                                    Background="{Binding Result.Change24h, Converter={StaticResource ChangeColor}}">
+                                <TextBlock Text="{Binding Result.Change24h, StringFormat={}{0:+0.00;-0.00}%}"
+                                           FontSize="12" FontWeight="Bold" Foreground="#FFFFFF"/>
                             </Border>
                             <TextBlock Foreground="#AAA" FontSize="10" Margin="8,0,0,0" VerticalAlignment="Center">
                                 <Run Text="H:"/><Run Text="{Binding Result.High24h, StringFormat={}{0:F4}}"/>
@@ -138,6 +139,7 @@
                         </Grid>
                     </Grid>
                 </Border>
+
                 <!-- ===== 历史对比条 ===== -->
                 <Border CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Background="#FFFDE7"
                         Visibility="{Binding HasPrevious, Converter={StaticResource BoolToVis}}">
@@ -146,19 +148,7 @@
                         <TextBlock Text="{Binding PreviousAnalysis.CreatedAt, StringFormat={}{0:MM-dd HH:mm}}"
                                    Foreground="#555" FontSize="11" Margin="4,0,0,0" VerticalAlignment="Center"/>
                         <TextBlock Text="→" Foreground="#CCC" FontSize="11" Margin="6,0"/>
-                        <TextBlock Text="本次" Foreground="#999" FontSize="11" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding ScoreChangeText}" FontSize="12" FontWeight="Bold" Margin="6,0,0,0" VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="#00A000"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding ScoreChange}" Value="0">
-                                            <Setter Property="Foreground" Value="#999"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                        <TextBlock Text="{Binding ScoreChangeText}" FontSize="12" FontWeight="Bold" Margin="0,0,0,0" VerticalAlignment="Center" Foreground="#C0392B"/>
                         <TextBlock Text="{Binding PreviousAnalysis.Summary}" Foreground="#888" FontSize="10" Margin="8,0,0,0" VerticalAlignment="Center"/>
                         <TextBlock Text="→" Foreground="#CCC" FontSize="10" Margin="4,0"/>
                         <TextBlock Text="{Binding Result.Summary.Summary}" Foreground="#555" FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
@@ -166,8 +156,9 @@
                 </Border>
 
                 <!-- ===== 核心信号 4宫格 ===== -->
-                <TextBlock Text="核心判断" Foreground="#333" FontSize="12" FontWeight="Bold" Margin="0,0,0,6"/>
-                <Grid Margin="0,0,0,8">
+                <TextBlock Text="核心判断" Foreground="#333" FontSize="12" FontWeight="Bold" Margin="0,0,0,6"
+                           Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}"/>
+                <Grid Margin="0,0,0,8" Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
@@ -177,16 +168,15 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <!-- 大户持仓 -->
                     <Border Grid.Row="0" Grid.Column="0" Background="#FFFFFF" CornerRadius="8" Padding="10" Margin="0,0,3,3">
                         <StackPanel>
                             <TextBlock Text="大户持仓" Foreground="#999" FontSize="10" FontWeight="Bold" Margin="0,0,0,2"
                                        ToolTip="币安合约大户（持仓前20%）的多空持仓占比，比率&gt;1偏多，&lt;1偏空"/>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="多" Foreground="#0ECB81" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="{Binding Result.WhalePos.LongPct, StringFormat=' {0:F1}% '}" Foreground="#0ECB81" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="/ 空" Foreground="#F6465D" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="{Binding Result.WhalePos.ShortPct, StringFormat=' {0:F1}%'}" Foreground="#F6465D" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="多" Foreground="#C0392B" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="{Binding Result.WhalePos.LongPct, StringFormat=' {0:F1}% '}" Foreground="#C0392B" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="/ 空" Foreground="#2E7D32" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="{Binding Result.WhalePos.ShortPct, StringFormat=' {0:F1}%'}" Foreground="#2E7D32" FontSize="13" FontWeight="Bold"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{Binding Result.WhalePos.Ratio, StringFormat='比率 {0:F2}'}" Foreground="#888" FontSize="10"/>
@@ -196,15 +186,14 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 账户多空 -->
                     <Border Grid.Row="0" Grid.Column="1" Background="#FFFFFF" CornerRadius="8" Padding="10" Margin="3,0,0,3">
                         <StackPanel>
                             <TextBlock Text="账户多空" Foreground="#999" FontSize="10" FontWeight="Bold" Margin="0,0,0,2" ToolTip="币安合约所有账户的多空持仓占比，和大户持仓交叉看可以判断散户方向"/>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="多" Foreground="#0ECB81" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="{Binding Result.WhaleLong.LongPct, StringFormat=' {0:F1}% '}" Foreground="#0ECB81" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="/ 空" Foreground="#F6465D" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="{Binding Result.WhaleLong.ShortPct, StringFormat=' {0:F1}%'}" Foreground="#F6465D" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="多" Foreground="#C0392B" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="{Binding Result.WhaleLong.LongPct, StringFormat=' {0:F1}% '}" Foreground="#C0392B" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="/ 空" Foreground="#2E7D32" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock Text="{Binding Result.WhaleLong.ShortPct, StringFormat=' {0:F1}%'}" Foreground="#2E7D32" FontSize="13" FontWeight="Bold"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{Binding Result.WhaleLong.Ratio, StringFormat='比率 {0:F2}'}" Foreground="#888" FontSize="10"/>
@@ -214,7 +203,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- OI持仓 -->
                     <Border Grid.Row="1" Grid.Column="0" Background="#FFFFFF" CornerRadius="8" Padding="10" Margin="0,3,3,0">
                         <StackPanel>
                             <TextBlock Text="OI持仓" Foreground="#999" FontSize="10" FontWeight="Bold" Margin="0,0,0,2"
@@ -228,7 +216,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 主动买卖 -->
                     <Border Grid.Row="1" Grid.Column="1" Background="#FFFFFF" CornerRadius="8" Padding="10" Margin="3,3,0,0">
                         <StackPanel>
                             <TextBlock Text="主动买卖" Foreground="#999" FontSize="10" FontWeight="Bold" Margin="0,0,0,2" ToolTip="Taker成交中主动买入占比，&gt;50%买方吃单，&lt;50%卖方砸盘"/>
@@ -241,8 +228,9 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+
                 <!-- ===== 看多理由 / 风险标签 ===== -->
-                <Grid Margin="0,0,0,8">
+                <Grid Margin="0,0,0,8" Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
@@ -251,7 +239,7 @@
                     <Border Grid.Column="0" Background="#FFFFFF" CornerRadius="8" Padding="10"
                             Visibility="{Binding Result.Summary.Reasons.Count, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
-                            <TextBlock Text="看多信号" ToolTip="各项指标中支持看涨的信号汇总，越多越偏多" Foreground="#0ECB81" FontSize="10" FontWeight="Bold" Margin="0,0,0,4"/>
+                            <TextBlock Text="看多信号" ToolTip="各项指标中支持看涨的信号汇总，越多越偏多" Foreground="#2E7D32" FontSize="10" FontWeight="Bold" Margin="0,0,0,4"/>
                             <ItemsControl ItemsSource="{Binding Result.Summary.Reasons}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -272,7 +260,7 @@
                     <Border Grid.Column="2" Background="#FFFFFF" CornerRadius="8" Padding="10"
                             Visibility="{Binding Result.Summary.Risks.Count, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
-                            <TextBlock Text="风险提示" ToolTip="各项指标中提示风险的因素汇总，越少越好" Foreground="#F6465D" FontSize="10" FontWeight="Bold" Margin="0,0,0,4"/>
+                            <TextBlock Text="风险提示" ToolTip="各项指标中提示风险的因素汇总，越少越好" Foreground="#C0392B" FontSize="10" FontWeight="Bold" Margin="0,0,0,4"/>
                             <ItemsControl ItemsSource="{Binding Result.Summary.Risks}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -290,8 +278,10 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+
                 <!-- ===== 技术指标折叠区 ===== -->
-                <Expander IsExpanded="{Binding IsTechExpanded}" Margin="0,0,0,8">
+                <Expander IsExpanded="{Binding IsTechExpanded}" Margin="0,0,0,8"
+                          Visibility="{Binding HasResult, Converter={StaticResource BoolToVis}}">
                     <Expander.Header>
                         <TextBlock Text="技术指标详情" FontSize="12" FontWeight="Bold" Foreground="#555"/>
                     </Expander.Header>
@@ -314,30 +304,30 @@
                                 </Grid.RowDefinitions>
                                 <Border Grid.Row="0" Grid.Column="0" Padding="4" Margin="0,0,2,4">
                                     <StackPanel>
-                                        <TextBlock Text="RSI (14)" ToolTip="相对强弱指标，0~100，&gt;70超买可能回调，&lt;30超卖可能反弹" Foreground="#999" FontSize="9"/>
+                                        <TextBlock Text="RSI (14)" ToolTip="相对强弱指标，0~100，&gt;70超买可能回调，&lt;30超卖可能反弹" Foreground="#999" FontSize="10"/>
                                         <TextBlock Text="{Binding Result.Rsi.Value, StringFormat={}{0:F1}}" FontSize="15" FontWeight="Bold" Foreground="#333"/>
-                                        <TextBlock Text="{Binding Result.Rsi.Status}" FontSize="9" Foreground="#666"/>
+                                        <TextBlock Text="{Binding Result.Rsi.Status}" FontSize="10" Foreground="#666"/>
                                     </StackPanel>
                                 </Border>
                                 <Border Grid.Row="0" Grid.Column="1" Padding="4" Margin="2,0,2,4">
                                     <StackPanel>
-                                        <TextBlock Text="MACD" ToolTip="异同移动平均线，金叉=短期线穿长期线看涨，死叉=反之下跌" Foreground="#999" FontSize="9"/>
+                                        <TextBlock Text="MACD" ToolTip="异同移动平均线，金叉=短期线穿长期线看涨，死叉=反之下跌" Foreground="#999" FontSize="10"/>
                                         <TextBlock Text="{Binding Result.Macd.Signal}" FontSize="12" FontWeight="Bold" Foreground="#333"/>
-                                        <TextBlock Text="{Binding Result.Macd.Histogram, StringFormat='柱:{0:F6}'}" FontSize="9" Foreground="#888"/>
+                                        <TextBlock Text="{Binding Result.Macd.Histogram, StringFormat='柱:{0:F6}'}" FontSize="10" Foreground="#888"/>
                                     </StackPanel>
                                 </Border>
                                 <Border Grid.Row="0" Grid.Column="2" Padding="4" Margin="2,0,0,4">
                                     <StackPanel>
-                                        <TextBlock Text="布林带" ToolTip="价格在20日均线±2倍标准差轨道内运行，突破上轨强势高位，跌破下轨弱势低位" Foreground="#999" FontSize="9"/>
+                                        <TextBlock Text="布林带" ToolTip="价格在20日均线±2倍标准差轨道内运行，突破上轨强势高位，跌破下轨弱势低位" Foreground="#999" FontSize="10"/>
                                         <TextBlock Text="{Binding Result.Bollinger.Position}" FontSize="12" FontWeight="Bold" Foreground="#333"/>
-                                        <TextBlock Text="{Binding Result.Bollinger.Desc}" FontSize="9" Foreground="#888"/>
+                                        <TextBlock Text="{Binding Result.Bollinger.Desc}" FontSize="10" Foreground="#888"/>
                                     </StackPanel>
                                 </Border>
                                 <Border Grid.Row="1" Grid.Column="0" Padding="4" Margin="0,0,2,4">
                                     <StackPanel>
-                                        <TextBlock Text="均线" ToolTip="MA5/10/20三条均线排列，短期在上=多头排列上涨，短期在下=空头排列下跌" Foreground="#999" FontSize="9"/>
+                                        <TextBlock Text="均线" ToolTip="MA5/10/20三条均线排列，短期在上=多头排列上涨，短期在下=空头排列下跌" Foreground="#999" FontSize="10"/>
                                         <TextBlock Text="{Binding Result.Ma.Alignment}" FontSize="11" FontWeight="Bold" Foreground="#333"/>
-                                        <TextBlock Foreground="#888" FontSize="9">
+                                        <TextBlock Foreground="#888" FontSize="10">
                                             <Run Text="5:"/><Run Text="{Binding Result.Ma.Ma5, StringFormat={}{0:F4}}"/>
                                             <Run Text=" 10:"/><Run Text="{Binding Result.Ma.Ma10, StringFormat={}{0:F4}}"/>
                                             <Run Text=" 20:"/><Run Text="{Binding Result.Ma.Ma20, StringFormat={}{0:F4}}"/>
@@ -346,30 +336,43 @@
                                 </Border>
                                 <Border Grid.Row="1" Grid.Column="1" Padding="4" Margin="2,0,2,4">
                                     <StackPanel>
-                                        <TextBlock Text="振幅" ToolTip="24小时内(最高-最低)/开盘，高=波动大风险高，低=横盘" Foreground="#999" FontSize="9"/>
+                                        <TextBlock Text="振幅" ToolTip="24小时内(最高-最低)/开盘，高=波动大风险高，低=横盘" Foreground="#999" FontSize="10"/>
                                         <TextBlock Text="{Binding Result.Amplitude.Amp24h, StringFormat={}{0:F2}%}" FontSize="13" FontWeight="Bold" Foreground="#333"/>
-                                        <TextBlock Text="{Binding Result.Amplitude.Status}" FontSize="9" Foreground="#666"/>
+                                        <TextBlock Text="{Binding Result.Amplitude.Status}" FontSize="10" Foreground="#666"/>
                                     </StackPanel>
                                 </Border>
                                 <Border Grid.Row="1" Grid.Column="2" Padding="4" Margin="2,0,0,4">
                                     <StackPanel>
-                                        <TextBlock Text="OBV" ToolTip="能量潮，价涨量增=健康上涨，价涨量缩=顶背离可能见顶，反之底背离" Foreground="#999" FontSize="9"/>
+                                        <TextBlock Text="OBV" ToolTip="能量潮，价涨量增=健康上涨，价涨量缩=顶背离可能见顶，反之底背离" Foreground="#999" FontSize="10"/>
                                         <TextBlock Text="{Binding Result.Obv.Direction}" FontSize="11" FontWeight="Bold" Foreground="#333"/>
-                                        <TextBlock Text="{Binding Result.Obv.Divergence}" FontSize="9" Foreground="#666"/>
+                                        <TextBlock Text="{Binding Result.Obv.Divergence}" FontSize="10" Foreground="#666"/>
                                     </StackPanel>
                                 </Border>
 
+                                <Border Grid.Row="2" Grid.Column="0" Padding="4" Margin="0,0,2,4">
+                                    <StackPanel>
+                                        <TextBlock Text="合约溢价" ToolTip="标记价格减指数价格百分比，正=合约比现货贵，说明多空失衡" Foreground="#999" FontSize="10"/>
+                                        <TextBlock Text="{Binding Result.Premium.PremPct, StringFormat={}{0:F4}%}" FontSize="13" FontWeight="Bold" Foreground="#333"/>
+                                        <TextBlock Text="{Binding Result.Premium.Direction}" FontSize="10" Foreground="#666"/>
+                                    </StackPanel>
+                                </Border>
                                 <Border Grid.Row="2" Grid.Column="1" Padding="4" Margin="2,0,2,4">
                                     <StackPanel>
-                                        <TextBlock Text="合约溢价" ToolTip="标记价格减指数价格百分比，正=合约比现货贵，说明多空失衡" Foreground="#999" FontSize="9"/>
-                                        <TextBlock Text="{Binding Result.Premium.PremPct, StringFormat={}{0:F4}%}" FontSize="13" FontWeight="Bold" Foreground="#333"/>
-                                        <TextBlock Text="{Binding Result.Premium.Direction}" FontSize="9" Foreground="#666"/>
+                                        <TextBlock Text="资金费率" ToolTip="最近一期资金费率，正=多方向空方支付" Foreground="#999" FontSize="10"/>
+                                        <TextBlock Text="{Binding Result.Funding.Latest, StringFormat={}{0:F4}%}" FontSize="13" FontWeight="Bold" Foreground="#333"/>
+                                        <TextBlock Text="{Binding Result.Funding.Status}" FontSize="10" Foreground="#666"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Row="2" Grid.Column="2" Padding="4" Margin="2,0,0,4">
+                                    <StackPanel>
+                                        <TextBlock Text="24h 成交额" ToolTip="币安合约 24 小时名义成交额" Foreground="#999" FontSize="10"/>
+                                        <TextBlock Text="{Binding Result.Volume, StringFormat={}{0:N0}}" FontSize="13" FontWeight="Bold" Foreground="#333"/>
                                     </StackPanel>
                                 </Border>
 
                                 <Border Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="3" Padding="6" Margin="0,4,0,0">
                                     <StackPanel>
-                                        <TextBlock Text="多周期趋势" ToolTip="1h/4h/8h价格变动方向，短中长周期共振时信号更可靠" Foreground="#999" FontSize="9" Margin="0,0,0,2"/>
+                                        <TextBlock Text="多周期趋势" ToolTip="1h/4h/8h价格变动方向，短中长周期共振时信号更可靠" Foreground="#999" FontSize="10" Margin="0,0,0,2"/>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Foreground="#555" FontSize="10">
                                                 <Run Text="1h "/><Run Text="{Binding Result.Trends.H1.Trend}"/>
@@ -438,8 +441,9 @@
                                         <TextBlock Text="{Binding Result.Spread.FuturesPrice, StringFormat={}{0:F6}}" FontSize="13" FontWeight="Bold" Foreground="#333"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" HorizontalAlignment="Right">
-                                        <TextBlock Text="点差" ToolTip="合约价减现货价百分比，正=溢价比现货贵，负=折价比现货便宜" Foreground="#999" FontSize="10"/>
-                                        <TextBlock Text="{Binding Result.Spread.SpreadPct, StringFormat={}{0:F4}%}" FontSize="13" FontWeight="Bold" Foreground="#333"/>
+                                        <TextBlock Text="点差" ToolTip="合约价减现货价百分比（lastPrice口径，非可成交盘口）" Foreground="#999" FontSize="10"/>
+                                        <TextBlock Text="{Binding Result.Spread.SpreadPct, StringFormat={}{0:F4}%}" FontSize="13" FontWeight="Bold"
+                                                   Foreground="{Binding Result.Spread.SpreadPct, Converter={StaticResource ChangeColor}}"/>
                                     </StackPanel>
                                 </Grid>
                                 <Grid Grid.Row="1">
@@ -460,86 +464,737 @@
                         </Border>
                     </StackPanel>
                 </Expander>
-                <!-- ===== 持有链接 ===== -->
-                <Border CornerRadius="8" Padding="14,12" Margin="0,0,0,8" Background="#FFFFFF"
-                        Visibility="{Binding HasHolderResult, Converter={StaticResource BoolToVis}}">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                            <TextBlock Text="持有链接" FontSize="12" FontWeight="Bold" Foreground="#34A853"/>
-                            <TextBlock Margin="8,0,0,0" FontSize="11" Foreground="#888" VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HolderResult.PriceUsd}" Value="0">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                                <Run Text="{Binding HolderResult.SearchName}"/>
-                            </TextBlock>
-                            <TextBlock FontSize="11" Foreground="#555" Margin="4,0,0,0" VerticalAlignment="Center">
-                                <Run Text="$"/>
-                                <Run Text="{Binding HolderResult.PriceUsd, StringFormat={}{0:F4}}"/>
-                            </TextBlock>
-                            <TextBlock FontSize="11" FontWeight="Bold" VerticalAlignment="Center" Margin="6,0,0,0">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="#00A000"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HolderResult.Change24h}" Value="0">
-                                                <Setter Property="Foreground" Value="#999"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                                <Run Text="{Binding HolderResult.Change24h, StringFormat={}{0:+0.00;-0.00}%}"/>
-                            </TextBlock>
+
+                <!-- 分析模式空态 -->
+                <TextBlock Text="输入币种代码，点击「分析」查看数据"
+                           Foreground="#BBB" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,120,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding HasResult}" Value="False"/>
+                                        <Condition Binding="{Binding IsAnalyzing}" Value="False"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ==================== 持有模式 ==================== -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                      Visibility="{Binding IsHolderMode, Converter={StaticResource BoolToVis}}">
+            <StackPanel>
+
+                <!-- ===== 币种 + 供应量（左）｜持币集中度（右） ===== -->
+                <Border CornerRadius="10" Padding="14,12" Margin="0,0,0,8" Background="#FFFFFF"
+                        Visibility="{Binding HasSupply, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="228"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                <TextBlock Text="{Binding Symbol}" Foreground="#333" FontSize="15" FontWeight="Bold"/>
+                                <TextBlock Text="{Binding HolderResult.SearchName}" Foreground="#999" FontSize="11"
+                                           Margin="6,0,0,1" VerticalAlignment="Bottom"
+                                           TextTrimming="CharacterEllipsis" MaxWidth="105"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,11">
+                                <TextBlock Text="{Binding HolderResult.PriceUsd, StringFormat='${0:F4}'}"
+                                           Foreground="#333" FontSize="14" FontWeight="Bold"/>
+                                <TextBlock Text="{Binding HolderResult.Change24h, StringFormat={}{0:+0.00;-0.00}%}"
+                                           FontSize="12" Margin="7,0,0,0" VerticalAlignment="Center"
+                                           Foreground="{Binding HolderResult.Change24h, Converter={StaticResource ChangeColor}}"/>
+                            </StackPanel>
+                            <!-- 一行一项：标签左 / 值右。
+                                 原来用 2×2 网格，每格仅约 100px，而「总量 / 上限」这种复合值
+                                 （88791.24万 / 100000万）远超列宽 —— Grid 不会裁剪 TextBlock，
+                                 会直接溢出盖到右边 FDV 上。 -->
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="市值" Foreground="#999" FontSize="11" Margin="0,0,8,4"
+                                           Style="{StaticResource HintLbl}">
+                                    <TextBlock.ToolTip>
+                                        <ToolTip Style="{StaticResource HintTip}" Content="币价 × 流通量。市场公认的「这个币值多少钱」，只算能自由交易的那部分，锁仓和未解锁不计入。"/>
+                                    </TextBlock.ToolTip>
+                                </TextBlock>
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Supply.MarketCapText}"
+                                           Foreground="#333" FontSize="12" FontWeight="Bold"
+                                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" Margin="0,0,0,4"/>
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="流通量" Foreground="#999" FontSize="11" Margin="0,0,8,4"
+                                           Style="{StaticResource HintLbl}">
+                                    <TextBlock.ToolTip>
+                                        <ToolTip Style="{StaticResource HintTip}" Content="现在真正在市场里能交易的币数量。不含锁仓、团队预留、还没释放的部分。"/>
+                                    </TextBlock.ToolTip>
+                                </TextBlock>
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Supply.CirculatingText}"
+                                           Foreground="#333" FontSize="12" FontWeight="Bold"
+                                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" Margin="0,0,0,4"/>
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="总量" Foreground="#999" FontSize="11" Margin="0,0,8,4"
+                                           Style="{StaticResource HintLbl}">
+                                    <TextBlock.ToolTip>
+                                        <ToolTip Style="{StaticResource HintTip}" Content="已经发行出来的币总数，含锁仓和还没进入市场的。总量与流通量的差额，主要是锁仓和待释放。"/>
+                                    </TextBlock.ToolTip>
+                                </TextBlock>
+                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Supply.TotalText}"
+                                           Foreground="#333" FontSize="12" FontWeight="Bold"
+                                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" Margin="0,0,0,4"/>
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="上限" Foreground="#999" FontSize="11" Margin="0,0,8,4"
+                                           Style="{StaticResource HintLbl}">
+                                    <TextBlock.ToolTip>
+                                        <ToolTip Style="{StaticResource HintTip}" Content="合约里写死的最大发行量，是这个币的天花板。没有发行上限的币会持续增发，这里显示 —。"/>
+                                    </TextBlock.ToolTip>
+                                </TextBlock>
+                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Supply.MaxText}"
+                                           Foreground="#333" FontSize="12" FontWeight="Bold"
+                                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" Margin="0,0,0,4"/>
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="FDV" Foreground="#999" FontSize="11" Margin="0,0,8,0"
+                                           Style="{StaticResource HintLbl}">
+                                    <TextBlock.ToolTip>
+                                        <ToolTip Style="{StaticResource HintTip}" Content="币价 × 总量，即假设所有币都解锁后的市值。FDV 远大于市值 = 未来有大量筹码待解锁，压力在后面。"/>
+                                    </TextBlock.ToolTip>
+                                </TextBlock>
+                                <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Supply.FdvText}"
+                                           Foreground="#333" FontSize="12" FontWeight="Bold"
+                                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
                         </StackPanel>
-                        <ItemsControl ItemsSource="{Binding HolderResult.Links}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Padding="4,2" Margin="0,1,0,1">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding DisplayName}" Width="80" FontSize="11" Foreground="#555"/>
-                                            <TextBlock FontSize="10" Foreground="#999" Width="80" TextTrimming="CharacterEllipsis">
-                                                <Run Text="{Binding Contract}"/>
-                                            </TextBlock>
-                                            <TextBlock FontSize="10" Cursor="Hand" TextDecorations="Underline" Foreground="#4A90D9">
-                                                <Hyperlink NavigateUri="{Binding Url}" RequestNavigate="HolderLink_Click">
-                                                    <Run Text="{Binding Url}"/>
-                                                </Hyperlink>
-                                            </TextBlock>
+
+                        <Border Grid.Column="1" BorderBrush="#EEEEEE" BorderThickness="0.5,0,0,0" Padding="16,0,0,0">
+                            <Grid>
+                                <StackPanel Visibility="{Binding HasDistribution, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="持币集中度" Foreground="#333" FontSize="12" FontWeight="Bold" Margin="0,0,0,7"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,7">
+                                        <TextBlock FontSize="11" Foreground="#666" Style="{StaticResource HintLbl}"
+                                                   Text="{Binding Distribution.Top10Text, StringFormat=前 10 大 {0}}">
+                                            <TextBlock.ToolTip>
+                                                <ToolTip Style="{StaticResource HintTip}"
+                                                         Content="持币最多的 10 个地址合计占比。数值高 = 筹码集中，越容易被单方拉爆或砸盘。注意这里面混着交易所钱包和流动性池，不全是「庄家」。"/>
+                                            </TextBlock.ToolTip>
+                                        </TextBlock>
+                                        <TextBlock FontSize="11" Foreground="#666" Margin="16,0,0,0" Style="{StaticResource HintLbl}"
+                                                   Text="{Binding Distribution.Top50Text, StringFormat=前 50 大 {0}}">
+                                            <TextBlock.ToolTip>
+                                                <ToolTip Style="{StaticResource HintTip}"
+                                                         Content="前 50 名合计占比。与前 10 的差距越大，说明筹码分散在中层地址手里，单方控盘难度越高。"/>
+                                            </TextBlock.ToolTip>
+                                        </TextBlock>
+                                    </StackPanel>
+
+                                    <Border CornerRadius="3" Height="13" ClipToBounds="True" Margin="0,0,0,9">
+                                        <StackPanel x:Name="DistBar" Orientation="Horizontal">
+                                            <Border Background="#888780">
+                                                <Border.Width>
+                                                    <MultiBinding Converter="{StaticResource PctW}">
+                                                        <Binding ElementName="DistBar" Path="ActualWidth"/>
+                                                        <Binding Path="Distribution.BurnPct"/>
+                                                    </MultiBinding>
+                                                </Border.Width>
+                                            </Border>
+                                            <Border Background="#378ADD">
+                                                <Border.Width>
+                                                    <MultiBinding Converter="{StaticResource PctW}">
+                                                        <Binding ElementName="DistBar" Path="ActualWidth"/>
+                                                        <Binding Path="Distribution.PoolPct"/>
+                                                    </MultiBinding>
+                                                </Border.Width>
+                                            </Border>
+                                            <Border Background="#7F77DD">
+                                                <Border.Width>
+                                                    <MultiBinding Converter="{StaticResource PctW}">
+                                                        <Binding ElementName="DistBar" Path="ActualWidth"/>
+                                                        <Binding Path="Distribution.LockPct"/>
+                                                    </MultiBinding>
+                                                </Border.Width>
+                                            </Border>
+                                            <Border Background="#EF9F27">
+                                                <Border.Width>
+                                                    <MultiBinding Converter="{StaticResource PctW}">
+                                                        <Binding ElementName="DistBar" Path="ActualWidth"/>
+                                                        <Binding Path="Distribution.SafePct"/>
+                                                    </MultiBinding>
+                                                </Border.Width>
+                                            </Border>
+                                            <Border Background="#E24B4A">
+                                                <Border.Width>
+                                                    <MultiBinding Converter="{StaticResource PctW}">
+                                                        <Binding ElementName="DistBar" Path="ActualWidth"/>
+                                                        <Binding Path="Distribution.LendingPct"/>
+                                                    </MultiBinding>
+                                                </Border.Width>
+                                            </Border>
+                                            <Border Background="#5DCAA5">
+                                                <Border.Width>
+                                                    <MultiBinding Converter="{StaticResource PctW}">
+                                                        <Binding ElementName="DistBar" Path="ActualWidth"/>
+                                                        <Binding Path="Distribution.ProtocolPct"/>
+                                                    </MultiBinding>
+                                                </Border.Width>
+                                            </Border>
+                                            <Border Background="#D8D6CE">
+                                                <Border.Width>
+                                                    <MultiBinding Converter="{StaticResource PctW}">
+                                                        <Binding ElementName="DistBar" Path="ActualWidth"/>
+                                                        <Binding Path="Distribution.AddressPct"/>
+                                                    </MultiBinding>
+                                                </Border.Width>
+                                            </Border>
                                         </StackPanel>
                                     </Border>
+
+                                    <!-- 图例由 Legend 集合驱动：只列占比 > 0 的类别，每项自带悬停解释。
+                                         以后新增类别只需改服务端的 BuildLegend，不用动这里。 -->
+                                    <ItemsControl ItemsSource="{Binding Distribution.Legend}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Columns="3"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                                    <Border Width="8" Height="8" CornerRadius="2" VerticalAlignment="Center"
+                                                            Margin="0,0,5,0"
+                                                            Background="{Binding Color, Converter={StaticResource StringToBrush}}"/>
+                                                    <TextBlock FontSize="11" Foreground="#666" Style="{StaticResource HintLbl}"
+                                                               Text="{Binding Name}">
+                                                        <TextBlock.ToolTip>
+                                                            <ToolTip Style="{StaticResource HintTip}" Content="{Binding Tip}"/>
+                                                        </TextBlock.ToolTip>
+                                                    </TextBlock>
+                                                    <TextBlock FontSize="11" Foreground="#666" Margin="4,0,0,0"
+                                                               Text="{Binding Text}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <TextBlock Text="正在获取持币分布…" Foreground="#AAAAAA" FontSize="11"
+                                           VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding IsHolderLoading}" Value="True"/>
+                                                        <Condition Binding="{Binding HasDistribution}" Value="False"/>
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+
+                                <TextBlock Text="该链无持币分布" Foreground="#CCCCCC" FontSize="11"
+                                           VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding IsHolderLoading}" Value="False"/>
+                                                        <Condition Binding="{Binding HasDistribution}" Value="False"/>
+                                                        <Condition Binding="{Binding HasHolderNotice}" Value="True"/>
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!-- ===== 前 20 大持币地址 ===== -->
+                <Border CornerRadius="10" Padding="12,10" Margin="0,0,0,8" Background="#FFFFFF"
+                        Visibility="{Binding HasDistribution, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,9">
+                            <TextBlock Text="前 20 大持币地址" Foreground="#333" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <ItemsControl ItemsSource="{Binding ChainOptions}" HorizontalAlignment="Right">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding Display}" ToolTip="{Binding Tip}"
+                                                Command="{Binding DataContext.SelectChainCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}"
+                                                FontSize="10" Padding="8,2" Margin="0,0,3,0" BorderThickness="0" Cursor="Hand"
+                                                Background="{Binding Bg, Converter={StaticResource StringToBrush}}"
+                                                Foreground="{Binding Fg, Converter={StaticResource StringToBrush}}">
+                                            <Button.Resources>
+                                                <Style TargetType="Border"><Setter Property="CornerRadius" Value="3"/></Style>
+                                            </Button.Resources>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="24"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="86"/>
+                                <ColumnDefinition Width="82"/>
+                                <ColumnDefinition Width="96"/>
+                                <ColumnDefinition Width="22"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="#" Foreground="#999" FontSize="10"/>
+                            <TextBlock Grid.Column="1" Text="地址" Foreground="#999" FontSize="10"/>
+                            <TextBlock Grid.Column="2" Text="类型" Foreground="#999" FontSize="10"/>
+                            <TextBlock Grid.Column="3" Text="余额" Foreground="#999" FontSize="10" HorizontalAlignment="Right"/>
+                            <TextBlock Grid.Column="4" Text="占比" Foreground="#999" FontSize="10" HorizontalAlignment="Right"/>
+                        </Grid>
+
+                        <ItemsControl ItemsSource="{Binding Distribution.Top20}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="#F4F4F4" BorderThickness="0,0,0,0.5" Padding="0,5">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsAlt}" Value="True">
+                                                        <Setter Property="Background" Value="#FAFAFA"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="24"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="86"/>
+                                                <ColumnDefinition Width="82"/>
+                                                <ColumnDefinition Width="96"/>
+                                                <ColumnDefinition Width="22"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding Rank}" Foreground="#AAAAAA" FontSize="11" VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Content="{Binding ShortAddress}" ToolTip="{Binding Address}"
+                                                        Command="{Binding DataContext.CopyAddressCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding Address}"
+                                                        FontFamily="Consolas" FontSize="11" Foreground="#333"
+                                                        Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand"
+                                                        HorizontalContentAlignment="Left"/>
+                                                <Border Background="#EAF3DE" CornerRadius="3" Padding="4,0" Margin="5,0,0,0" VerticalAlignment="Center">
+                                                    <Border.Visibility>
+                                                        <MultiBinding Converter="{StaticResource StrEqToVis}">
+                                                            <Binding Path="DataContext.CopiedAddress" RelativeSource="{RelativeSource AncestorType=Window}"/>
+                                                            <Binding Path="Address"/>
+                                                        </MultiBinding>
+                                                    </Border.Visibility>
+                                                    <TextBlock Text="已复制" FontSize="10" Foreground="#3B6D11"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{Binding TagText}" FontSize="10" VerticalAlignment="Center"
+                                                       Foreground="{Binding KindFg, Converter={StaticResource StringToBrush}}"
+                                                       TextTrimming="CharacterEllipsis" MaxWidth="82"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding AmountText}" FontSize="11" Foreground="#444"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                            <Grid Grid.Column="4" VerticalAlignment="Center">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="46"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0" Height="6" Background="#F1EFE8" CornerRadius="3" VerticalAlignment="Center">
+                                                    <Border HorizontalAlignment="Left" Background="#EF9F27" CornerRadius="3"
+                                                            Width="{Binding ShareBarWidth}"/>
+                                                </Border>
+                                                <TextBlock Grid.Column="1" Text="{Binding ShareText}" FontSize="11" FontWeight="Bold"
+                                                           Foreground="#333" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                            </Grid>
+                                            <Button Grid.Column="5" Content="↗" ToolTip="在区块浏览器中查看"
+                                                    Command="{Binding DataContext.OpenAddressCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"
+                                                    FontSize="11" Foreground="#4A90D9" Background="Transparent"
+                                                    BorderThickness="0" Padding="0" Cursor="Hand"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="{Binding Distribution.FooterText}" Foreground="#AAAAAA" FontSize="10"
+                                   HorizontalAlignment="Center" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- ===== 骨架：只在还没解析出币种时显示 ===== -->
+                <StackPanel Visibility="{Binding ShowSkeleton, Converter={StaticResource BoolToVis}}">
+                    <Border CornerRadius="10" Padding="14,12" Margin="0,0,0,8" Background="#FFFFFF">
+                        <StackPanel>
+                            <Border Height="12" Width="130" Background="#EEEEEE" CornerRadius="3" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <Border Height="9" Width="30" Background="#F1EFE8" CornerRadius="2" HorizontalAlignment="Left" Margin="0,0,0,5"/>
+                                    <Border Height="12" Width="60" Background="#EEEEEE" CornerRadius="2" HorizontalAlignment="Left"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <Border Height="9" Width="30" Background="#F1EFE8" CornerRadius="2" HorizontalAlignment="Left" Margin="0,0,0,5"/>
+                                    <Border Height="12" Width="50" Background="#EEEEEE" CornerRadius="2" HorizontalAlignment="Left"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <Border Height="9" Width="44" Background="#F1EFE8" CornerRadius="2" HorizontalAlignment="Left" Margin="0,0,0,5"/>
+                                    <Border Height="12" Width="70" Background="#EEEEEE" CornerRadius="2" HorizontalAlignment="Left"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="3">
+                                    <Border Height="9" Width="24" Background="#F1EFE8" CornerRadius="2" HorizontalAlignment="Left" Margin="0,0,0,5"/>
+                                    <Border Height="12" Width="55" Background="#EEEEEE" CornerRadius="2" HorizontalAlignment="Left"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                    <Border CornerRadius="10" Padding="14,12" Margin="0,0,0,8" Background="#FFFFFF">
+                        <StackPanel>
+                            <Border Height="11" Width="80" Background="#EEEEEE" CornerRadius="3" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+                            <Border Height="13" Background="#F1EFE8" CornerRadius="3" Margin="0,0,0,10"/>
+                            <Border Height="9" Background="#F8F9FA" CornerRadius="2" Margin="0,0,0,6"/>
+                            <Border Height="9" Background="#F8F9FA" CornerRadius="2"/>
+                        </StackPanel>
+                    </Border>
+                    <Border CornerRadius="10" Padding="12,10" Margin="0,0,0,8" Background="#FFFFFF">
+                        <StackPanel>
+                            <Border Height="11" Width="110" Background="#EEEEEE" CornerRadius="3" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+                            <Border Height="10" Background="#F8F9FA" CornerRadius="2" Margin="0,0,0,6"/>
+                            <Border Height="10" Background="#F8F9FA" CornerRadius="2" Margin="0,0,0,6"/>
+                            <Border Height="10" Background="#F8F9FA" CornerRadius="2"/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="正在获取持币数据…" Foreground="#888888" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                </StackPanel>
+
+                <!-- ===== 提示条：不支持 / 失败 / 无合约 ===== -->
+                <Border CornerRadius="10" Padding="14,12" Margin="0,0,0,8" Background="#FFFFFF"
+                        Visibility="{Binding HasHolderNotice, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Width="7" Height="7" CornerRadius="4" Background="#EF9F27" VerticalAlignment="Top" Margin="0,4,8,0"/>
+                            <TextBlock Text="{Binding HolderNotice}" Foreground="#555555" FontSize="11" TextWrapping="Wrap" MaxWidth="470"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Content="切到 ETH 查看" Command="{Binding SwitchToEthCommand}"
+                                    Visibility="{Binding CanSwitchToEth, Converter={StaticResource BoolToVis}}"
+                                    FontSize="11" Padding="9,3" BorderThickness="0" Cursor="Hand"
+                                    Background="#E6F1FB" Foreground="#185FA5">
+                                <Button.Resources>
+                                    <Style TargetType="Border"><Setter Property="CornerRadius" Value="4"/></Style>
+                                </Button.Resources>
+                            </Button>
+                            <Button Content="重试" Command="{Binding RetryHolderCommand}"
+                                    FontSize="11" Padding="9,3" Margin="6,0,0,0" BorderThickness="0" Cursor="Hand"
+                                    Background="#F1EFE8" Foreground="#5F5E5A">
+                                <Button.Resources>
+                                    <Style TargetType="Border"><Setter Property="CornerRadius" Value="4"/></Style>
+                                </Button.Resources>
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- ===== 各链合约地址（默认收起） ===== -->
+                <Expander IsExpanded="{Binding IsContractExpanded}" Margin="0,0,0,8"
+                          Visibility="{Binding HasContracts, Converter={StaticResource BoolToVis}}"
+                          Background="#FFFFFF">
+                    <Expander.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="各链合约地址" FontSize="12" FontWeight="Bold" Foreground="#666666"/>
+                            <TextBlock FontSize="11" Foreground="#999999" Margin="6,0,0,0"
+                                       Text="{Binding MainContracts.Count, StringFormat={}{0} 条}"/>
+                            <TextBlock FontSize="11" Foreground="#CCCCCC" Margin="8,0,0,0" Text="{Binding OtherContractsText}"/>
+                            <TextBlock FontSize="11" Foreground="#CCCCCC" Margin="8,0,0,0" Text="{Binding UnsupportedChainsText}"/>
+                        </StackPanel>
+                    </Expander.Header>
+                    <ItemsControl ItemsSource="{Binding MainContracts}" Margin="10,4,10,10">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Padding="2,3">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding DisplayName}" Width="90" FontSize="11" Foreground="#555555"/>
+                                        <TextBlock FontSize="10" Foreground="#999999" Width="150" TextTrimming="CharacterEllipsis">
+                                            <Run Text="{Binding Contract, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock FontSize="10" Cursor="Hand" TextDecorations="Underline" Foreground="#4A90D9">
+                                            <Hyperlink NavigateUri="{Binding Url}" RequestNavigate="HolderLink_Click">
+                                                <Run Text="区块浏览器"/>
+                                            </Hyperlink>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Expander>
+
+                <!-- ===== 官方浏览器（项目方登记，CoinGecko links.blockchain_site）=====
+                     放在合约地址下面。对「本程序盯不住的币」（原生币 / 非 EVM 链）这是唯一的查看出口，
+                     所以它不依赖上面那个折叠卡是否显示 —— 原生币时折叠卡隐藏，这一行照常出现。 -->
+                <Border CornerRadius="10" Padding="12,10" Margin="0,0,0,8" Background="#FFFFFF"
+                        Visibility="{Binding HasOfficialSites, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="官方浏览器" FontSize="12" FontWeight="Bold" Foreground="#666666"/>
+                        <TextBlock FontSize="11" Foreground="#999999" Margin="0,3,0,8"
+                                   Text="数据来自项目方在 CoinGecko 的登记，点击用系统浏览器打开"/>
+                        <ItemsControl ItemsSource="{Binding HolderResult.OfficialSites}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding Name}"
+                                            Command="{Binding DataContext.OpenSiteCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}"
+                                            ToolTip="{Binding Url}"
+                                            FontSize="11" Padding="9,3" Margin="0,0,5,4"
+                                            BorderThickness="0" Cursor="Hand"
+                                            Background="#F1EFE8" Foreground="#185FA5">
+                                        <Button.Resources>
+                                            <Style TargetType="Border"><Setter Property="CornerRadius" Value="4"/></Style>
+                                        </Button.Resources>
+                                    </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
                 </Border>
 
+                <!-- ===== 初始空态 ===== -->
+                <TextBlock Text="输入币种代码，点击「持有」查看持币分布"
+                           Foreground="#BBBBBB" FontSize="13" HorizontalAlignment="Center" Margin="0,120,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsHolderLoading}" Value="False"/>
+                                        <Condition Binding="{Binding HasDistribution}" Value="False"/>
+                                        <Condition Binding="{Binding HasHolderNotice}" Value="False"/>
+                                        <Condition Binding="{Binding HasSupply}" Value="False"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
             </StackPanel>
         </ScrollViewer>
 
-        <!-- 空状态 -->
-        <TextBlock Grid.Row="1" Text="输入币种代码，点击「分析」或「持有」查看数据"
-                   Foreground="#BBB" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center">
-            <TextBlock.Style>
-                <Style TargetType="TextBlock">
-                    <Setter Property="Visibility" Value="Collapsed"/>
-                    <Style.Triggers>
-                        <MultiDataTrigger>
-                            <MultiDataTrigger.Conditions>
-                                <Condition Binding="{Binding HasResult}" Value="False"/>
-                                <Condition Binding="{Binding HasHolderResult}" Value="False"/>
-                            </MultiDataTrigger.Conditions>
-                            <Setter Property="Visibility" Value="Visible"/>
-                        </MultiDataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </TextBlock.Style>
-        </TextBlock>
+        <!-- ==================== 主力模式 ==================== -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                      Visibility="{Binding IsMainForceMode, Converter={StaticResource BoolToVis}}">
+            <StackPanel>
+
+                <!-- ===== 头部：币种 / 现价 / 涨跌 / 数据说明 ===== -->
+                <Border CornerRadius="10" Padding="14,12" Margin="0,0,0,8" Background="#FFFFFF"
+                        Visibility="{Binding HasMainForce, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding MainForceResult.Symbol}" Foreground="#333" FontSize="15" FontWeight="Bold"/>
+                            <TextBlock Text="{Binding MainForceResult.Price, StringFormat='  ${0:F4}'}"
+                                       Foreground="#333" FontSize="14" FontWeight="Bold" Margin="10,0,0,0"/>
+                            <Border CornerRadius="3" Padding="5,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                    Background="{Binding MainForceResult.Change24h, Converter={StaticResource ChangeColor}}">
+                                <TextBlock Text="{Binding MainForceResult.Change24h, StringFormat={}{0:+0.00;-0.00}%}"
+                                           FontSize="11" FontWeight="Bold" Foreground="#FFFFFF"/>
+                            </Border>
+                            <TextBlock Foreground="#AAA" FontSize="10" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <Run Text="H:"/><Run Text="{Binding MainForceResult.High24h, StringFormat={}{0:F4}}"/>
+                                <Run Text=" L:"/><Run Text="{Binding MainForceResult.Low24h, StringFormat={}{0:F4}}"/>
+                            </TextBlock>
+                        </StackPanel>
+                        <TextBlock Text="{Binding MainForceResult.DataNote}" Foreground="#AAA" FontSize="10" Margin="0,5,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- ===== ① 庄家成本 ===== -->
+                <TextBlock Text="① 庄家成本" Foreground="#D9822B" FontSize="11" FontWeight="Bold" Margin="2,4,0,5"
+                           Visibility="{Binding HasMainForce, Converter={StaticResource BoolToVis}}"/>
+                <Border CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Background="#FFFFFF"
+                        Visibility="{Binding HasMainForce, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="成本区间" Foreground="#7A828E" FontSize="11" Width="60" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding MainForceResult.Cost.Display}" Foreground="#1F2329"
+                                       FontSize="15" FontWeight="Bold" FontFamily="Consolas" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding MainForceResult.Cost.Source}" Foreground="#9AA3B2" FontSize="10"
+                                       Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBlock Text="埋伏期" Foreground="#7A828E" FontSize="11" Width="60" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding MainForceResult.Cost.AmbushPeriod}" Foreground="#1F2329"
+                                       FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <TextBlock Text="现价倍数" Foreground="#7A828E" FontSize="11" Margin="20,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding MainForceResult.Cost.Multiple, StringFormat={}{0:F2} 倍}"
+                                       Foreground="#C0392B" FontSize="14" FontWeight="Bold" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding MainForceResult.Cost.Confidence}" Foreground="#9AA3B2" FontSize="10"
+                                   Margin="0,7,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- ===== ② 当前阶段 ===== -->
+                <TextBlock Text="② 当前阶段" Foreground="#D9822B" FontSize="11" FontWeight="Bold" Margin="2,4,0,5"
+                           Visibility="{Binding HasMainForce, Converter={StaticResource BoolToVis}}"/>
+                <Border CornerRadius="8" Padding="12,10" Margin="0,0,0,8" Background="#FFFFFF"
+                        Visibility="{Binding HasMainForce, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Text="{Binding MainForceResult.Stage.Primary}" Foreground="#8A5A00"
+                                       FontSize="13" FontWeight="Bold"/>
+                            <TextBlock Text="{Binding MainForceResult.Stage.SecondaryText}" Foreground="#B08A3A"
+                                       FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ItemsControl ItemsSource="{Binding MainForceResult.Stage.All}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border CornerRadius="4" Padding="0,5" Margin="0,0,3,0"
+                                            Background="{Binding Bg, Converter={StaticResource StringToBrush}}"
+                                            BorderBrush="{Binding BorderColor, Converter={StaticResource StringToBrush}}"
+                                            BorderThickness="1">
+                                        <TextBlock Text="{Binding Name}" FontSize="11" HorizontalAlignment="Center"
+                                                   Foreground="{Binding Fg, Converter={StaticResource StringToBrush}}"
+                                                   FontWeight="{Binding Weight}"/>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Margin="0,9,0,0" FontSize="11" Foreground="#5A6270" TextWrapping="Wrap" LineHeight="18">
+                            <Run Text="命中依据" FontWeight="Bold" Foreground="#8A5A00"/><Run Text="："/>
+                            <Run Text="{Binding MainForceResult.Stage.Evidence, Mode=OneWay}"/>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+
+                <!-- ===== ③ 砸盘分档 ===== -->
+                <TextBlock Text="③ 砸盘分档（现货多头的浮亏参考位）" Foreground="#D9822B" FontSize="11" FontWeight="Bold"
+                           Margin="2,4,0,5" Visibility="{Binding HasMainForce, Converter={StaticResource BoolToVis}}"/>
+                <ItemsControl ItemsSource="{Binding MainForceResult.DumpLevels}" Margin="0,0,0,8"
+                              Visibility="{Binding HasMainForce, Converter={StaticResource BoolToVis}}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border CornerRadius="6" Padding="9,9" Margin="0,0,4,0" Background="#FFFFFF"
+                                    BorderBrush="#E3E5E9" BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontSize="10" Foreground="#9AA3B2"/>
+                                    <TextBlock Text="{Binding PriceText}" FontSize="14" FontWeight="Bold"
+                                               FontFamily="Consolas" Foreground="#1F2329" Margin="0,2,0,0"/>
+                                    <TextBlock Text="{Binding DiffText}" FontSize="10" Margin="0,2,0,0"
+                                               Foreground="{Binding DiffColor, Converter={StaticResource StringToBrush}}"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- ===== ④ 对冲视角解读 ===== -->
+                <TextBlock Text="④ 对冲视角解读" Foreground="#D9822B" FontSize="11" FontWeight="Bold" Margin="2,4,0,5"
+                           Visibility="{Binding HasMainForce, Converter={StaticResource BoolToVis}}"/>
+                <Border CornerRadius="0,6,6,0" Padding="12,10" Margin="0,0,0,8" Background="#FFFFFF"
+                        BorderBrush="#EF9F27" BorderThickness="3,0,0,0"
+                        Visibility="{Binding HasMainForce, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="{Binding MainForceResult.HedgeComment}" FontSize="12" Foreground="#3A4150"
+                               TextWrapping="Wrap" LineHeight="20"/>
+                </Border>
+
+                <!-- ===== ⑤ 对冲命门四格 ===== -->
+                <TextBlock Text="⑤ 对冲命门四格" Foreground="#D9822B" FontSize="11" FontWeight="Bold" Margin="2,4,0,5"
+                           Visibility="{Binding HasMainForce, Converter={StaticResource BoolToVis}}"/>
+                <ItemsControl ItemsSource="{Binding MainForceResult.Gates.Cells}" Margin="0,0,0,10"
+                              Visibility="{Binding HasMainForce, Converter={StaticResource BoolToVis}}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border CornerRadius="6" Padding="9,9" Margin="0,0,4,0"
+                                    Background="{Binding Bg, Converter={StaticResource StringToBrush}}"
+                                    BorderBrush="{Binding BorderColor, Converter={StaticResource StringToBrush}}"
+                                    BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" FontSize="10" Foreground="#9AA3B2"/>
+                                    <TextBlock Text="{Binding Value}" FontSize="15" FontWeight="Bold" FontFamily="Consolas"
+                                               Margin="0,2,0,0"
+                                               Foreground="{Binding ValueColor, Converter={StaticResource StringToBrush}}"/>
+                                    <TextBlock Text="{Binding Note}" FontSize="10" Foreground="#9AA3B2" Margin="0,2,0,0"
+                                               TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- ===== 主力模式空态 ===== -->
+                <TextBlock Text="点上面的「主力」按钮开始 —— 按需才拉数据，不点就不发任何请求"
+                           Foreground="#BBBBBB" FontSize="13" HorizontalAlignment="Center" Margin="0,120,0,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding HasMainForce}" Value="False"/>
+                                        <Condition Binding="{Binding IsMainForceRunning}" Value="False"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+                <TextBlock Text="正在拉数据、算庄家成本…（现货日线 1000 根 + 合约 OI / 大户 / 费率，约 1~2 秒）"
+                           Foreground="#D9822B" FontSize="12" HorizontalAlignment="Center" Margin="0,150,0,0"
+                           Visibility="{Binding IsMainForceRunning, Converter={StaticResource BoolToVis}}"/>
+
+                <TextBlock Text="{Binding MainForceHint}" Foreground="#C0392B" FontSize="12"
+                           HorizontalAlignment="Center" Margin="0,150,0,0" TextWrapping="Wrap"
+                           MaxWidth="430" TextAlignment="Center"/>
+
+            </StackPanel>
+        </ScrollViewer>
 
     </Grid>
 </Window>

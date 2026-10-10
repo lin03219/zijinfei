@@ -152,8 +152,14 @@ public class AppConfig
     public decimal ChainBigThresholdUsd { get; set; } = 100000m;
     /// <summary>主指标只统计热钱包/归集（排除交易所的每用户充值地址，即散户噪音）</summary>
     public bool ChainHotOnly { get; set; } = true;
-    /// <summary>加入坑位时回溯最近多少小时的大额明细（0 = 不回溯）</summary>
+    /// <summary>加入坑位时回溯最近多少小时的大额明细（0 = 不回溯）。
+    /// 注：公共免费节点只保留约 1 天历史日志（实测 publicnode 距 10,000 块即 403），
+    /// 所以这个值超过 24 基本没有额外效果。</summary>
     public int ChainBackfillHours { get; set; } = 24;
+    /// <summary>链上明细本地保留天数（默认 15，设置里可改）。实测约 470 字节/行含索引，
+    /// 15 天 ≈ 70MB、30 天 ≈ 140MB 上限，磁盘压力都很小。
+    /// 因为只能补到最近 24 小时，本地数据是靠"持续运行"攒出来的，留得越久越有价值。</summary>
+    public int ChainRetainDays { get; set; } = 15;
     /// <summary>回溯时每个币最多保留多少条（攒够就停，避免高频币把窗口淹没）</summary>
     public int ChainBackfillMax { get; set; } = 200;
     // 注：散户充值不设开关 —— 恒定进流水且单独一派（归集/净额都不含它）
@@ -191,4 +197,86 @@ public class AppConfig
     public SettlementPollConfig BybitSettlementPoll { get; set; } = new() { Enabled = true, StartMinute = 0, StartSecond = 0, EndMinute = 3, EndSecond = 0 };
     public SettlementPollConfig OkxSettlementPoll { get; set; } = new() { Enabled = true, StartMinute = 0, StartSecond = 0, EndMinute = 3, EndSecond = 0 };
     public SettlementPollConfig KucoinSettlementPoll { get; set; } = new() { Enabled = true, StartMinute = 0, StartSecond = 0, EndMinute = 59, EndSecond = 59 };
+
+    // 指数成分变化提醒（飞书推送）
+    public IndexAlertConfig IndexAlert { get; set; } = new();
+
+    /// <summary>
+    /// 指数成分窗口里被「隐藏」的交易所（"币安" / "Bybit" / "OKX" / "KuCoin"）。
+    /// 空 = 四家全显示。隐藏后剩下的卡片会自动重排，把高度让给成分表。
+    /// </summary>
+    public System.Collections.Generic.List<string> IndexHiddenExchanges { get; set; } = new();
+
+    /// <summary>指数成分窗口是否置顶（盯盘时不让别的窗口盖住）。</summary>
+    public bool IndexWindowTopmost { get; set; } = false;
+
+    /// <summary>
+    /// 上次数据库清理时间（清链上过期明细）。
+    /// 默认 MinValue = 首次启动就会清一次；之后距上次超过 24 小时才再清。
+    /// </summary>
+    public System.DateTime LastDbCleanupAt { get; set; } = System.DateTime.MinValue;
+}
+
+/// <summary>指数成分变化提醒的配置。</summary>
+public class IndexAlertConfig
+{
+    /// <summary>总开关。</summary>
+    public bool Enabled { get; set; } = false;
+
+    /// <summary>推送地址；留空则复用主飞书机器人（<see cref="AppConfig.FeishuWebhook"/>）。</summary>
+    public string FeishuWebhook { get; set; } = "";
+
+    /// <summary>签名密钥；留空则复用主飞书的（<see cref="AppConfig.FeishuWebhookSecret"/>）。</summary>
+    public string FeishuSecret { get; set; } = "";
+
+    /// <summary>后台自动检测：成分窗口关掉后，也定时检查坑位里的币。</summary>
+    public bool BackgroundCheck { get; set; } = false;
+
+    /// <summary>后台检测间隔（分钟）。</summary>
+    public int BackgroundIntervalMinutes { get; set; } = 30;
+
+    /// <summary>
+    /// 权重变化超过这个百分点才算「变化」。
+    /// 0.01 = 只要有实质变动就算，不做人为过滤（老板 2026-09-28 定：不要阈值）。
+    /// </summary>
+    public decimal WeightChangeThreshold { get; set; } = 0.01m;
+
+    /// <summary>
+    /// 同一内容多少秒内不重复推送。0 = 不去重
+    /// （底层 FeishuService 仍有 5 秒硬保护，只为防连发，不影响正常提醒）。
+    /// </summary>
+    public int DedupSeconds { get; set; } = 0;
+
+    // ---- 每家交易所 × 两类事件的开关 ----
+    public bool BinanceComponentChange { get; set; } = true;
+    public bool BinanceWeightChange { get; set; } = false;
+
+    public bool BybitComponentChange { get; set; } = false;
+    public bool BybitWeightChange { get; set; } = false;
+
+    public bool OkxComponentChange { get; set; } = true;
+    public bool OkxWeightChange { get; set; } = false;
+
+    public bool KucoinComponentChange { get; set; } = true;
+    public bool KucoinWeightChange { get; set; } = false;
+
+    /// <summary>「成分变化」开关（成分市场增删，含平台数变化）。</summary>
+    public bool IsComponentEnabled(string exchange) => exchange switch
+    {
+        "币安" => BinanceComponentChange,
+        "Bybit" => BybitComponentChange,
+        "OKX" => OkxComponentChange,
+        "KuCoin" => KucoinComponentChange,
+        _ => false,
+    };
+
+    /// <summary>「权重变化」开关。</summary>
+    public bool IsWeightEnabled(string exchange) => exchange switch
+    {
+        "币安" => BinanceWeightChange,
+        "Bybit" => BybitWeightChange,
+        "OKX" => OkxWeightChange,
+        "KuCoin" => KucoinWeightChange,
+        _ => false,
+    };
 }
